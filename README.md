@@ -15,8 +15,8 @@ El inicio es un resumen. La categoría **Seguridad informática** (`#/seguridad`
 | Patch Intelligence | Parches para fallos críticos o explotados y boletines | CVE.org, KEV, boletines de proveedores |
 | Detection Engineering | Reglas Sigma y YARA nuevas | SigmaHQ, signature-base (GitHub) |
 | Certificate Watch | Certificados nuevos y emisores nunca vistos en tus dominios | crt.sh |
-| Cyber Warfare | Ciberataques ligados a conflictos entre países | GDELT |
-| Cyber Regulation | Normas, multas y obligaciones | GDELT |
+| Cyber Warfare | Ciberataques ligados a conflictos entre países | Google News RSS |
+| Cyber Regulation | Normas, multas y obligaciones | Google News RSS |
 | Security Research | Publicaciones técnicas | Google TAG, Microsoft, Project Zero, Talos, Unit 42, Krebs, BleepingComputer, The Hacker News, SANS, Cloudflare |
 | Avisos oficiales | Campañas, ICS y alertas tempranas | CISA, CISA ICS, CERT-EU, NCSC UK, INCIBE |
 | Amenazas contra IA | Técnicas de ataque contra sistemas de IA | MITRE ATLAS |

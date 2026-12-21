@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+from urllib.parse import quote_plus
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -454,4 +455,29 @@ class GdeltTopicCollector:
                 id=stable_id(self.kind, a["url"]), kind=self.kind, source=a.get("domain") or "GDELT",
                 title=(a.get("title") or "").strip(), url=a["url"], published_at=norm_ts(a.get("seendate")),
                 detected_at=now_iso(), tags=list(self.tags), data={"domain": a.get("domain"), "country": []}))
+        return out
+
+
+class NewsTopicCollector:
+    """Noticias por tema desde la búsqueda RSS de Google News. Sustituye a GDELT, que limita las peticiones."""
+
+    def __init__(self, name: str, kind: str, query: str, tags: list[str], cfg: Config, window: str = "1d") -> None:
+        self.name, self.kind, self.tags, self.cfg = name, kind, tags, cfg
+        self.query = re.sub(r"\s*sourcelang:\w+", "", query).strip() + f" when:{window}"
+        self.interval = cfg.intervals.get(name, 1800)
+
+    async def fetch(self, client: httpx.AsyncClient) -> list[Event]:
+        url = self.cfg.urls["gnews"].format(q=quote_plus(self.query))
+        out = []
+        for it in await read_feed(client, url):
+            src = (it["raw"].get("source") or {}).get("title") or "Google News"
+            title = it["title"]
+            if title.endswith(f" - {src}"):
+                title = title[: -len(src) - 3]
+            if not title or not it["link"]:
+                continue
+            out.append(Event(
+                id=stable_id(self.kind, it["link"]), kind=self.kind, source=src, title=title, url=it["link"],
+                published_at=it["published"], detected_at=now_iso(), tags=list(self.tags),
+                data={"domain": src, "country": []}))
         return out

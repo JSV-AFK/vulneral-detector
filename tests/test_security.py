@@ -8,7 +8,7 @@ from monitor import rules
 from monitor.app import create_app
 from monitor.bus import Bus
 from monitor.collectors.security import (AbuseChCollector, AtlasCollector, AttackCollector, CertWatchCollector,
-                                         DetectionCollector, GdeltTopicCollector, MalPackagesCollector,
+                                         DetectionCollector, GdeltTopicCollector, NewsTopicCollector, MalPackagesCollector,
                                          SecEdgarCollector, SecFeedCollector, parse_attack, parse_bazaar,
                                          parse_feodo, parse_urlhaus)
 from monitor.config import Config
@@ -200,3 +200,15 @@ def test_ioc_export_plain_text():
                            "first_seen": "2026-12-21 09:00:00"}])[0], finalize=lambda m: rules.apply(m, CFG))
     c = TestClient(create_app(s, Bus(), {}, CFG))
     assert c.get("/api/iocs/export?type=ip").text == "1.2.3.4\n"
+
+
+@respx.mock
+async def test_news_topic_reads_google_news_rss():
+    xml = ("<?xml version='1.0'?><rss version='2.0'><channel><item><title>Hackers hit grid - Reuters</title>"
+           "<link>https://news.google.com/rss/articles/abc</link><guid>abc</guid>"
+           "<pubDate>Sun, 21 Dec 2026 10:15:00 GMT</pubDate><source url='https://reuters.com'>Reuters</source>"
+           "</item></channel></rss>")
+    route = respx.get(url__regex=r"https://news\.google\.com/rss/search.*").respond(text=xml)
+    (e,) = await fetch(NewsTopicCollector("cyberwar", "cyberwar", "hackers sourcelang:english", ["guerra-cibernetica"], CFG))
+    assert e.kind == "cyberwar" and e.title == "Hackers hit grid" and e.source == "Reuters"
+    assert "sourcelang" not in str(route.calls.last.request.url) and "when%3A1d" in str(route.calls.last.request.url)

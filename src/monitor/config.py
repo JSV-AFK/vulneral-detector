@@ -152,6 +152,7 @@ class Config:
     regulation_query: str = ('(cybersecurity OR "cyber security" OR "data protection") (regulation OR directive OR '
                              'legislation OR "new rules" OR fine OR NIS2 OR "SEC rules" OR sanctions) sourcelang:english')
     urls: dict = field(default_factory=lambda: {
+        "gnews": "https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en",
         "attack": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json",
         "atlas": "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/ATLAS.yaml",
         "ransom_groups": "https://api.ransomware.live/v2/groups",
