@@ -1,0 +1,28 @@
+{
+ "title": "CISA KEV",
+ "vulnerabilities": [
+  {
+   "cveID": "CVE-2026-90001",
+   "vendorProject": "PHP Group",
+   "product": "PHP",
+   "vulnerabilityName": "PHP Parser Heap Overflow",
+   "dateAdded": "2999-01-01",
+   "shortDescription": "Heap overflow in PHP.",
+   "requiredAction": "Apply updates per vendor instructions.",
+   "dueDate": "2999-01-22",
+   "knownRansomwareCampaignUse": "Known",
+   "notes": ""
+  },
+  {
+   "cveID": "CVE-2010-0001",
+   "vendorProject": "Old",
+   "product": "Thing",
+   "vulnerabilityName": "Ancient bug",
+   "dateAdded": "2010-01-01",
+   "shortDescription": "x",
+   "requiredAction": "x",
+   "dueDate": "2010-02-01",
+   "knownRansomwareCampaignUse": "Unknown"
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+{"status": "OK", "data": [{"cve": "CVE-2026-90001", "epss": "0.91234", "percentile": "0.99", "date": "2026-12-21"}, {"cve": "CVE-2026-BAD", "epss": "x"}]}

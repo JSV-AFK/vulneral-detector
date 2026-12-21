@@ -1,0 +1,5 @@
+.ft-root { margin-top: 72px; border-top: 1px solid var(--line); padding: 36px 0 56px; color: var(--muted); }
+.ft-in { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.ft-root strong { color: var(--text); }
+.ft-root p { margin: 6px 0 0; max-width: 460px; font-size: 13.5px; }
+@media (max-width: 760px) { .ft-in { grid-template-columns: 1fr; gap: 14px; } }

@@ -1,0 +1,28 @@
+.an-root { position: sticky; top: 0; z-index: 20; }
+.an-bar { background: var(--panel-2); border-bottom: 1px solid var(--line); font-size: 13px; }
+.an-bar.sev-critical { background: #2a1618; border-color: #5a2a2e; }
+.an-bar.sev-high { background: #2a1e12; border-color: #5a3d22; }
+.an-bar-in { display: flex; gap: 12px; align-items: center; padding-top: 7px; padding-bottom: 7px; min-width: 0; }
+.an-tag { flex: none; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; color: var(--high); }
+.an-bar.sev-critical .an-tag { color: var(--critical); }
+.an-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.an-when { flex: none; color: var(--muted); }
+.an-nav { background: rgba(10, 12, 16, 0.86); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.an-nav-in { display: flex; align-items: center; gap: 22px; height: 56px; }
+.an-brand { display: flex; align-items: center; gap: 9px; font-weight: 700; text-decoration: none; letter-spacing: -0.01em; white-space: nowrap; }
+.an-links { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1; }
+.an-links a { padding: 6px 11px; border-radius: 8px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.an-links a:hover { color: var(--text); background: var(--panel); }
+.an-tools { display: flex; align-items: center; gap: 8px; }
+.an-tools .btn { padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.an-live { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.an-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--high); }
+.an-live.on i { background: var(--ok); box-shadow: 0 0 0 0 rgba(76, 195, 138, 0.6); animation: an-pulse 2s infinite; }
+@keyframes an-pulse { 70% { box-shadow: 0 0 0 7px rgba(76, 195, 138, 0); } 100% { box-shadow: 0 0 0 0 rgba(76, 195, 138, 0); } }
+@media (max-width: 900px) {
+  .an-nav-in { gap: 12px; }
+  .an-brand { font-size: 14px; }
+  .an-tools .an-live { display: none; }
+}
+@media (max-width: 640px) { .an-brand span { display: none; } .an-when { display: none; } }
+.an-links a.an-cat { color: var(--accent); font-weight: 600; }

@@ -1,0 +1,35 @@
+{
+ "dataType": "CVE_RECORD",
+ "dataVersion": "5.1",
+ "cveMetadata": {
+  "cveId": "CVE-2026-90002",
+  "state": "PUBLISHED",
+  "datePublished": "2026-12-21T18:44:46.408Z",
+  "dateUpdated": "2026-12-21T18:44:46.408Z"
+ },
+ "containers": {
+  "cna": {
+   "title": "Auth bypass in OldRouter",
+   "descriptions": [
+    {
+     "lang": "en",
+     "value": "Authentication bypass in OldRouter 1.x. The product is end-of-life and no patch will be released."
+    }
+   ],
+   "affected": [
+    {
+     "vendor": "Acme",
+     "product": "OldRouter",
+     "versions": [
+      {
+       "status": "affected",
+       "version": "1.0"
+      }
+     ],
+     "defaultStatus": "affected"
+    }
+   ],
+   "references": []
+  }
+ }
+}

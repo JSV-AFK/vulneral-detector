@@ -1,0 +1,6 @@
+.dp-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.dp-chip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--panel); padding: 7px 14px; border-radius: 999px; cursor: pointer; color: var(--muted); }
+.dp-chip b { font-weight: 600; font-size: 12px; color: var(--text); background: var(--panel-2); border-radius: 999px; padding: 0 8px; min-width: 22px; text-align: center; }
+.dp-chip:hover { color: var(--text); }
+.dp-chip.on { color: var(--text); border-color: var(--accent); background: var(--panel-2); }
+.dp-check { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); cursor: pointer; }

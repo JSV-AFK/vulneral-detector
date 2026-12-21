@@ -1,0 +1,12 @@
+.vu-counts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 14px; }
+.vu-count { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+.vu-count.static { cursor: default; }
+.vu-count strong { display: block; font-size: 24px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.vu-count span { font-size: 12.5px; color: var(--muted); }
+.vu-count.sev-critical strong { color: var(--critical); }
+.vu-count.sev-high strong { color: var(--high); }
+.vu-count.sev-medium strong { color: var(--medium); }
+.vu-count.sev-low strong { color: var(--low); }
+.vu-count.on { box-shadow: inset 0 0 0 1px var(--accent); background: var(--panel-2); }
+.vu-more { text-align: center; margin: 16px 0 0; }
+@media (max-width: 760px) { .vu-counts { grid-template-columns: repeat(2, 1fr); } }

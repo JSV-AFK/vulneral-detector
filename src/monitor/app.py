@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import pathlib
+from typing import AsyncIterator
+
+from fastapi import FastAPI, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from .bus import Bus
+from .collectors.markets import ranking
+from .config import Config
+from .models import KINDS, Event, now_iso
+from .store import Store
+
+
+def _sse(seq: int, status: str, e: Event) -> str:
+    payload = json.dumps({"status": status, "event": e.to_dict()}, ensure_ascii=False)
+    return f"id: {seq}\nevent: event\ndata: {payload}\n\n"
+
+
+async def event_stream(store: Store, bus: Bus, last_id: int | None, heartbeat: float = 20.0) -> AsyncIterator[str]:
+    """Flujo SSE. Con `last_id` reenvía lo que cambió mientras el cliente estuvo desconectado."""
+    q = bus.subscribe()
+    try:
+        sent = -1
+        yield "retry: 3000\n\n"
+        if last_id is not None:
+            for seq, e in store.since(last_id):
+                sent = max(sent, seq)
+                yield _sse(seq, "replay", e)
+        while True:
+            try:
+                seq, e, status = await asyncio.wait_for(q.get(), timeout=heartbeat)
+            except asyncio.TimeoutError:
+                yield ": ping\n\n"
+                continue
+            if seq <= sent:
+                continue
+            sent = max(sent, seq)
+            yield _sse(seq, status, e)
+    finally:
+        bus.unsubscribe(q)
+
+
+def create_app(store: Store, bus: Bus, health: dict, cfg: Config, scheduler=None, token: str | None = None,
+               web_dir: str | None = None) -> FastAPI:
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = asyncio.create_task(scheduler.run()) if scheduler else None
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+            if scheduler:
+                await scheduler.client.aclose()
+
+    app = FastAPI(title="Vulneral Detector", lifespan=lifespan)
+    origins = os.environ.get("MONITOR_CORS", "*").split(",")
+    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET"], allow_headers=["*"],
+                       expose_headers=["*"])
+
+    if token:
+        @app.middleware("http")
+        async def auth(request: Request, call_next):
+            p = request.url.path
+            if (p.startswith("/api") or p.startswith("/stream")) and request.method != "OPTIONS":
+                given = request.query_params.get("token") or request.headers.get("authorization", "").removeprefix("Bearer ")
+                if given != token:
+                    return JSONResponse({"error": "token requerido"}, status_code=401)
+            return await call_next(request)
+
+    @app.get("/api/events")
+    def events(kind: str | None = None, severity: str | None = None, q: str | None = None,
+               only_alerts: bool = False, patch_status: str | None = None, country: str | None = None,
+               tag: str | None = None,
+               limit: int = Query(200, le=500), before: int | None = None):
+        rows = store.list_events(kind, severity, q, only_alerts, patch_status, country, limit, before, tag)
+        return {"events": [e.to_dict() for e in rows], "next_before": rows[-1].rowid if len(rows) == limit else None}
+
+    @app.get("/api/directory")
+    def directory(kind: str | None = None, q: str | None = None, limit: int = Query(200, le=500)):
+        rows = store.list_directory(cfg.directory_min_score, kind, q, limit)
+        return {"events": [e.to_dict() for e in rows], "min_score": cfg.directory_min_score}
+
+    @app.get("/api/stats")
+    def stats():
+        tags = ("zero-day", "parche-urgente")
+        return {"last_24h": store.counts_today(), "totals": store.totals(), "last_seq": store.last_seq(),
+                "tag_totals": {t: store.count_tag(t) for t in tags},
+                "tag_24h": {t: store.count_tag(t, 24) for t in tags},
+                "alerts_24h": len([e for e in store.list_events(only_alerts=True, limit=500)
+                                   if e.detected_at >= _hours_ago(24)]), "now": now_iso()}
+
+    @app.get("/api/health")
+    def get_health():
+        ok = sum(1 for h in health.values() if h["ok"])
+        return {"sources": health, "ok": ok, "total": len(health)}
+
+    @app.get("/api/markets")
+    def markets():
+        return {"prices": store.latest_prices(), "ranking": ranking(store)}
+
+    @app.get("/api/markets/ranking")
+    def market_ranking():
+        return {"ranking": ranking(store)}
+
+    @app.get("/api/countries")
+    def countries():
+        counts = store.counts_by_country()
+        return {"countries": [{"key": k, "count": counts.get(k, 0)} for k in cfg.watch_countries]}
+
+    @app.get("/api/actors")
+    def actors(q: str | None = None, type: str | None = None, origin: str | None = None, limit: int = 300):
+        rows = store.list_catalog("actor", q, 2000)
+        if type:
+            rows = [r for r in rows if r.get("type") == type]
+        if origin:
+            rows = [r for r in rows if r.get("origin") == origin]
+        slim = [{k: r.get(k) for k in ("id", "name", "aliases", "type", "origin", "first_seen", "modified",
+                                       "source", "victims_total")} | {"techniques": len(r.get("techniques", [])),
+                                                                       "software": len(r.get("software", []))}
+                for r in rows[: int(limit)]]
+        return {"actors": slim, "total": len(rows),
+                "origins": sorted({r.get("origin") for r in rows if r.get("origin")})}
+
+    @app.get("/api/actors/{actor_id:path}")
+    def actor(actor_id: str):
+        a = store.get_catalog("actor", actor_id)
+        if not a:
+            return JSONResponse({"error": "no encontrado"}, status_code=404)
+        names = [a["name"]] + list(a.get("aliases", []))
+        recent = store.events_mentioning(names, 15)
+        return {**a, "recent_events": [e.to_dict() for e in recent]}
+
+    @app.get("/api/atlas")
+    def atlas(q: str | None = None, limit: int = 300):
+        return {"techniques": store.list_catalog("atlas", q, int(limit))}
+
+    @app.get("/api/iocs/export")
+    def iocs_export(type: str | None = None, limit: int = 5000):
+        from fastapi.responses import PlainTextResponse
+        return PlainTextResponse("\n".join(store.list_iocs(type, limit)) + "\n")
+
+    @app.get("/api/config")
+    def public_config():
+        return {"watchlist": cfg.watchlist, "directory_min_score": cfg.directory_min_score,
+                "countries": list(cfg.watch_countries), "kinds": KINDS,
+                "auth_required": bool(token)}
+
+    @app.get("/stream")
+    async def stream(request: Request):
+        last = request.headers.get("last-event-id") or request.query_params.get("last_id")
+        try:
+            last_id = int(last) if last not in (None, "") else None
+        except ValueError:
+            last_id = None
+        return StreamingResponse(event_stream(store, bus, last_id), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    web = pathlib.Path(web_dir or os.environ.get("MONITOR_WEB") or pathlib.Path(__file__).resolve().parents[2] / "web" / "dist")
+    if web.is_dir():
+        app.mount("/", StaticFiles(directory=str(web), html=True), name="web")
+    return app
+
+
+def _hours_ago(h: int) -> str:
+    from datetime import datetime, timedelta, timezone
+    from .models import to_iso
+    return to_iso(datetime.now(timezone.utc) - timedelta(hours=h))

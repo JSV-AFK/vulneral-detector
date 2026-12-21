@@ -1,0 +1,7 @@
+monitor.db
+monitor.db-*
+.venv/
+__pycache__/
+.pytest_cache/
+node_modules/
+web/node_modules/

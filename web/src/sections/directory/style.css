@@ -1,0 +1,7 @@
+.di-list { display: grid; gap: 10px; }
+.di-item { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: stretch; }
+.di-item .ev + .ev { margin-top: 0; }
+.di-score { display: grid; place-content: center; text-align: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.di-score strong { font-size: 22px; color: var(--high); letter-spacing: -0.02em; line-height: 1; }
+.di-score span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+@media (max-width: 560px) { .di-item { grid-template-columns: 1fr; } .di-score { grid-auto-flow: column; justify-content: start; gap: 8px; padding: 6px 12px; align-items: baseline; } }

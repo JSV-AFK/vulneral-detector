@@ -1,0 +1,49 @@
+{
+ "dataType": "CVE_RECORD",
+ "dataVersion": "5.1",
+ "cveMetadata": {
+  "cveId": "CVE-2026-90001",
+  "state": "PUBLISHED",
+  "datePublished": "2026-12-21T18:44:46.408Z",
+  "dateUpdated": "2026-12-21T18:44:46.408Z"
+ },
+ "containers": {
+  "cna": {
+   "title": "Heap overflow in PHP parser",
+   "descriptions": [
+    {
+     "lang": "en",
+     "value": "A heap-based buffer overflow in the PHP language parser allows remote code execution."
+    }
+   ],
+   "affected": [
+    {
+     "vendor": "PHP Group",
+     "product": "PHP",
+     "versions": [
+      {
+       "status": "affected",
+       "version": "8.3.0",
+       "lessThan": "8.3.14",
+       "versionType": "semver"
+      },
+      {
+       "status": "unaffected",
+       "version": "8.3.14"
+      }
+     ],
+     "defaultStatus": "unaffected"
+    }
+   ],
+   "references": [
+    {
+     "url": "https://github.com/php/php-src/security/advisories/GHSA-xxxx-yyyy-zzzz",
+     "tags": [
+      "patch",
+      "vendor-advisory"
+     ]
+    }
+   ]
+  }
+ }
+}

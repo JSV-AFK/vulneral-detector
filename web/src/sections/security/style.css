@@ -1,0 +1,56 @@
+.sx-root { padding: 40px 0 8px; }
+.sx-crumb { color: var(--muted); margin: 0 0 6px; font-size: 13.5px; }
+.sx-crumb a { color: var(--accent); text-decoration: none; }
+.sx-title { margin: 0 0 24px; font-size: clamp(28px, 4vw, 42px); letter-spacing: -0.03em; }
+.sx-layout { display: grid; grid-template-columns: 220px 1fr; gap: 28px; align-items: start; }
+.sx-nav { position: sticky; top: 84px; display: grid; gap: 2px; }
+.sx-nav a { padding: 8px 12px; border-radius: 9px; color: var(--muted); text-decoration: none; font-size: 14.5px; }
+.sx-nav a:hover { color: var(--text); background: var(--panel); }
+.sx-nav a.on { color: var(--text); background: var(--panel-2); box-shadow: inset 2px 0 0 var(--accent); }
+.sx-main { min-width: 0; }
+.sx-main h2 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+.sx-desc-top { color: var(--muted); max-width: 720px; margin: 6px 0 18px; }
+.sx-check { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); cursor: pointer; }
+.sx-more { text-align: center; margin: 16px 0 0; }
+.sx-note { color: var(--muted); font-size: 12.5px; margin: 12px 0 0; }
+.sx-sub { margin: 28px 0 12px; font-size: 17px; }
+.sx-muted { color: var(--muted); font-size: 13px; }
+.sx-mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+.sx-count { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+.sx-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.sx-mod { display: grid; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; text-decoration: none; }
+.sx-mod:hover { border-color: var(--accent); }
+.sx-mod-n { font-size: 13px; color: var(--muted); }
+.sx-mod-n b { color: var(--text); font-size: 16px; }
+.sx-table { overflow: hidden; }
+.sx-tr { display: grid; grid-template-columns: 90px minmax(0, 3fr) minmax(0, 1.4fr) minmax(0, 1.3fr) 90px 80px; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); }
+.sx-tr.head { border-top: 0; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
+.sx-tr a { text-decoration: none; }
+.sx-tr a:hover { text-decoration: underline; }
+.sx-copy { padding: 3px 10px; font-size: 12.5px; }
+.sx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.sx-card { display: grid; gap: 6px; text-align: left; align-content: start; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; text-decoration: none; min-width: 0; }
+.sx-card:hover { border-color: var(--accent); }
+.sx-card strong { font-size: 16px; }
+.sx-card-top { display: flex; gap: 6px; flex-wrap: wrap; }
+.sx-card-foot { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+.sx-clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.sx-profile { width: min(620px, 100%); }
+.sx-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.sx-desc { color: var(--text); line-height: 1.6; }
+.sx-aliases { color: var(--muted); }
+.sx-tech { display: grid; gap: 2px; }
+.sx-tech a { text-decoration: none; padding: 4px 8px; border-radius: 6px; font-size: 13.5px; color: var(--muted); }
+.sx-tech a:hover { background: var(--panel-2); color: var(--text); }
+.sx-tech b { color: var(--accent); margin-right: 6px; font-weight: 500; }
+.sx-refs { margin: 0; padding-left: 18px; color: var(--muted); }
+.sx-refs a { color: var(--accent); overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .sx-layout { grid-template-columns: 1fr; gap: 14px; }
+  .sx-nav { position: static; display: flex; overflow-x: auto; gap: 6px; padding-bottom: 6px; scrollbar-width: thin; }
+  .sx-nav a { white-space: nowrap; border: 1px solid var(--line); }
+  .sx-nav a.on { box-shadow: none; border-color: var(--accent); }
+  .sx-tr { grid-template-columns: 70px minmax(0, 1fr) 70px; row-gap: 4px; }
+  .sx-tr.head { display: none; }
+  .sx-tr > :nth-child(3), .sx-tr > :nth-child(4) { display: none; }
+}

@@ -1,0 +1,2 @@
+.fr-check { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); cursor: pointer; }
+.fr-root .tab small { margin-left: 6px; font-size: 11px; background: var(--panel-2); border-radius: 999px; padding: 1px 7px; color: var(--muted); }

@@ -1,0 +1,4 @@
+<?xml version="1.0"?><rss version="2.0"><channel><title>Security</title>
+<item><title>Security advisory: PHP 8.3.14 fixes memory corruption</title><link>https://example.org/a1</link><guid>a1</guid><pubDate>Mon, 21 Dec 2026 12:00:00 GMT</pubDate><description>Update now.</description></item>
+<item><title>Old advisory</title><link>https://example.org/a0</link><guid>a0</guid><pubDate>Mon, 01 Jan 2024 12:00:00 GMT</pubDate></item>
+</channel></rss>

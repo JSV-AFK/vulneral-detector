@@ -1,0 +1,38 @@
+{
+ "resultsPerPage": 2,
+ "vulnerabilities": [
+  {
+   "cve": {
+    "id": "CVE-2026-90001",
+    "published": "2026-12-21T18:44:46.408",
+    "metrics": {
+     "cvssMetricV31": [
+      {
+       "cvssData": {
+        "baseScore": 9.8,
+        "baseSeverity": "CRITICAL"
+       }
+      }
+     ]
+    },
+    "references": [
+     {
+      "url": "https://x",
+      "tags": [
+       "Patch",
+       "Vendor Advisory"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "cve": {
+    "id": "CVE-2026-55555",
+    "published": "2026-12-20T00:00:00.000",
+    "metrics": {},
+    "references": []
+   }
+  }
+ ]
+}
