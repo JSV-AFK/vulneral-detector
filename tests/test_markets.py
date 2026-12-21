@@ -121,15 +121,16 @@ def test_ranking_handles_missing_7d_history():
     assert all(x["change_24h_pct"] is not None for x in ranking(s))
 
 
-def csv(open_, close):
-    return f"Symbol,Date,Time,Open,High,Low,Close,Volume\n^SPX,2026-12-21,17:00:00,{open_},{open_},{close},{close},0\n"
+def chart(price, prev):
+    return {"chart": {"result": [{"meta": {"regularMarketPrice": price, "chartPreviousClose": prev,
+                                           "regularMarketTime": 1766340000}}], "error": None}}
 
 
 @respx.mock
-async def test_index_drop_emits_event_and_nd_is_survived():
-    cfg = Config(); cfg.stock_symbols = {"^spx": "S&P 500", "^ndq": "Nasdaq"}
-    respx.get(url__regex=r"https://stooq\.com/q/l/.*s=(%5E|\^)spx.*").respond(text=csv(5000, 4850))
-    respx.get(url__regex=r"https://stooq\.com/q/l/.*s=(%5E|\^)ndq.*").respond(text="Symbol,Date,Time,Open,High,Low,Close,Volume\n^NDQ,N/D,N/D,N/D,N/D,N/D,N/D,N/D\n")
+async def test_index_drop_emits_event_and_missing_data_is_survived():
+    cfg = Config(); cfg.stock_symbols = {"^GSPC": "S&P 500", "^NDX": "Nasdaq"}
+    respx.get(url__regex=r"https://query1\.finance\.yahoo\.com/v8/finance/chart/%5EGSPC.*").respond(json=chart(4850, 5000))
+    respx.get(url__regex=r"https://query1\.finance\.yahoo\.com/v8/finance/chart/%5ENDX.*").respond(json={"chart": {"result": None}})
     async with httpx.AsyncClient() as client:
         ev = await StocksCollector(cfg).fetch(client)
     assert len(ev) == 1 and ev[0].data["drop_pct"] == -3.0 and "S&P 500" in ev[0].title

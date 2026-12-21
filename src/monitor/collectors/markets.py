@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from urllib.parse import quote
+
 import httpx
 
 from ..config import Config
@@ -140,9 +142,26 @@ def _long_baseline(store: Store, sym: str, hours: float, now: datetime):
     return (value, hours) if value is not None else None
 
 
+def parse_yahoo_chart(js: dict) -> tuple[float, float, str] | None:
+    """(precio actual, cierre anterior, fecha) de la respuesta de Yahoo Finance, o None si no hay datos."""
+    try:
+        meta = js["chart"]["result"][0]["meta"]
+        price = float(meta["regularMarketPrice"])
+        prev = float(meta.get("chartPreviousClose") or meta["previousClose"])
+        ts = int(meta.get("regularMarketTime") or 0)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    if price <= 0 or prev <= 0:
+        return None
+    date = datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d") if ts else now_iso()[:10]
+    return price, prev, date
+
+
 class StocksCollector:
-    """Caídas fuertes de índices bursátiles en el día (apertura contra último precio), vía Stooq."""
+    """Caídas fuertes de índices bursátiles frente al cierre anterior, vía Yahoo Finance."""
     name = "stocks"
+    BROWSER_UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                                "Chrome/124.0 Safari/537.36"}
 
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
@@ -153,22 +172,23 @@ class StocksCollector:
         out, failures = [], 0
         for symbol, label in self.cfg.stock_symbols.items():
             try:
-                text = await get_text(client, self.cfg.urls["stooq"].format(symbol=symbol))
-                row = text.strip().splitlines()[1].split(",")
-                date, opn, close = row[1], float(row[3]), float(row[6])
+                js = await get_json(client, self.cfg.urls["yahoo_chart"].format(symbol=quote(symbol)),
+                                    headers=self.BROWSER_UA)
+                parsed = parse_yahoo_chart(js)
             except Exception:
+                parsed = None
+            if parsed is None:
                 failures += 1
                 continue
-            if opn <= 0:
-                continue
-            loss = -_pct(close, opn)
+            price, prev, date = parsed
+            loss = -_pct(price, prev)
             if loss >= thr:
                 out.append(Event(
-                    id=f"mkt:idx:{symbol}:{date}", kind="market", source="Stooq", detected_at=now_iso(),
+                    id=f"mkt:idx:{symbol}:{date}", kind="market", source="Yahoo Finance", detected_at=now_iso(),
                     severity="critical" if loss >= 2 * thr else "high", tags=["bolsa"],
-                    title=f"Caída de {label}: {loss:.2f}% en la sesión", published_at=now_iso(),
-                    url=f"https://stooq.com/q/?s={symbol}",
-                    data={"drop_pct": -round(loss, 3), "threshold_pct": thr, "price": close, "asset": symbol}))
+                    title=f"Caída de {label}: {loss:.2f}% frente al cierre anterior", published_at=now_iso(),
+                    url=f"https://finance.yahoo.com/quote/{quote(symbol)}",
+                    data={"drop_pct": -round(loss, 3), "threshold_pct": thr, "price": price, "asset": symbol}))
         if failures == len(self.cfg.stock_symbols) and failures:
             raise RuntimeError("ningún índice respondió")
         return out

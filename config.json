@@ -232,10 +232,10 @@
     ]
   },
   "stock_symbols": {
-    "^spx": "S&P 500",
-    "^ndq": "Nasdaq 100",
-    "^nkx": "Nikkei 225",
-    "^dji": "Dow Jones"
+    "^GSPC": "S&P 500",
+    "^NDX": "Nasdaq 100",
+    "^N225": "Nikkei 225",
+    "^DJI": "Dow Jones"
   },
   "vendor_feeds": [
     {
@@ -492,7 +492,7 @@
     "nvd": "https://services.nvd.nist.gov/rest/json/cves/2.0",
     "epss": "https://api.first.org/data/v1/epss",
     "coinbase": "https://api.coinbase.com/v2/exchange-rates?currency=USD",
-    "stooq": "https://stooq.com/q/l/?s={symbol}&f=sd2t2ohlcv&h&e=csv",
+    "yahoo_chart": "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1d&interval=1d",
     "gdelt": "https://api.gdeltproject.org/api/v2/doc/doc",
     "hibp": "https://haveibeenpwned.com/api/v3/breaches",
     "ransomware": "https://api.ransomware.live/v2/recentvictims",

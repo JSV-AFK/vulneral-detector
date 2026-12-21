@@ -77,8 +77,8 @@ class Config:
     quake_min_mag_global: float = 6.0
     quake_min_mag_watch: float = 4.5
     quake_watch_boxes: dict = field(default_factory=lambda: {"colombia": [-4.5, 13.5, -79.5, -66.5]})
-    stock_symbols: dict = field(default_factory=lambda: {"^spx": "S&P 500", "^ndq": "Nasdaq 100",
-                                                        "^nkx": "Nikkei 225", "^dji": "Dow Jones"})
+    stock_symbols: dict = field(default_factory=lambda: {"^GSPC": "S&P 500", "^NDX": "Nasdaq 100",
+                                                        "^N225": "Nikkei 225", "^DJI": "Dow Jones"})
     vendor_feeds: list = field(default_factory=lambda: [
         {"name": "php", "url": "https://www.php.net/feed.atom"},
         {"name": "microsoft", "url": "https://api.msrc.microsoft.com/update-guide/rss"},
@@ -170,7 +170,7 @@ class Config:
         "nvd": "https://services.nvd.nist.gov/rest/json/cves/2.0",
         "epss": "https://api.first.org/data/v1/epss",
         "coinbase": "https://api.coinbase.com/v2/exchange-rates?currency=USD",
-        "stooq": "https://stooq.com/q/l/?s={symbol}&f=sd2t2ohlcv&h&e=csv",
+        "yahoo_chart": "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1d&interval=1d",
         "gdelt": "https://api.gdeltproject.org/api/v2/doc/doc",
         "hibp": "https://haveibeenpwned.com/api/v3/breaches",
         "ransomware": "https://api.ransomware.live/v2/recentvictims",
