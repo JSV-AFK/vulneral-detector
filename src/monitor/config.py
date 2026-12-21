@@ -105,7 +105,8 @@ class Config:
         {"name": "GitHub", "url": "https://www.githubstatus.com/history.atom"},
     ])
     outbreak_feeds: list = field(default_factory=lambda: [
-        {"name": "OMS", "url": "https://www.who.int/feeds/entity/csr/don/en/rss.xml"},
+        {"name": "OMS", "url": "https://www.who.int/rss-feeds/news-english.xml", "only_outbreaks": True},
+        {"name": "OMS brotes", "url": "https://www.who.int/feeds/entity/don/en/rss.xml"},
     ])
     sec_feeds: list = field(default_factory=lambda: [
         {"name": "CISA Advisories", "url": "https://www.cisa.gov/cybersecurity-advisories/all.xml",

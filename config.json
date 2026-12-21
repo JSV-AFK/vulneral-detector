@@ -318,7 +318,12 @@
   "outbreak_feeds": [
     {
       "name": "OMS",
-      "url": "https://www.who.int/feeds/entity/csr/don/en/rss.xml"
+      "url": "https://www.who.int/rss-feeds/news-english.xml",
+      "only_outbreaks": true
+    },
+    {
+      "name": "OMS brotes",
+      "url": "https://www.who.int/feeds/entity/don/en/rss.xml"
     }
   ],
   "sec_feeds": [

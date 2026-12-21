@@ -192,14 +192,27 @@ class WhoCollector:
         self.feeds = feeds if feeds is not None else cfg.outbreak_feeds
         self.interval = cfg.intervals.get(self.name, 3600)
 
+    OUTBREAK_RE = re.compile(r"outbreak|epidemic|pandemic|virus|ebola|marburg|cholera|measles|mpox|avian|h5n1|"
+                             r"dengue|polio|plague|nipah|disease outbreak|brote", re.I)
+
     async def fetch(self, client: httpx.AsyncClient) -> list[Event]:
-        out = []
+        out, failures, last = [], 0, None
         for f in self.feeds:
-            for it in await read_feed(client, f["url"]):
+            try:
+                items = await read_feed(client, f["url"])
+            except Exception as exc:  # una fuente caída no debe tapar a las demás
+                failures += 1
+                last = exc
+                continue
+            for it in items:
                 if not newer_than(it["published"], days=30):
+                    continue
+                if f.get("only_outbreaks") and not self.OUTBREAK_RE.search(f"{it['title']} {it['summary']}"):
                     continue
                 out.append(Event(
                     id=stable_id("who", it["id"] or it["link"]), kind="health", source=f["name"], severity="high",
                     title=it["title"], published_at=it["published"], detected_at=now_iso(), url=it["link"],
                     tags=["brote"], data={"summary": it["summary"]}))
+        if self.feeds and failures == len(self.feeds):
+            raise last
         return out
