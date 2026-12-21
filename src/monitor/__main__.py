@@ -52,7 +52,7 @@ async def check() -> int:
     from .store import Store
 
     cfg = load_config(os.environ.get("MONITOR_CONFIG", "config.json"))
-    cfg.gdelt_delay = 1.0
+    cfg.gdelt_delay = max(cfg.gdelt_delay, 5.5)  # GDELT pide una petición cada 5 s
     store = Store(":memory:")
     store.set_state(CveOrgCollector.KEY, "2000-01-01T00:00:00.000Z")  # evita descargar 28 MB de historial
     bad = 0

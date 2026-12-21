@@ -9,7 +9,7 @@ from .. import rules
 from ..config import Config
 from ..models import Event, norm_ts, now_iso, stable_id
 from ..store import Store
-from .base import get
+from .base import gdelt_get
 from .feeds import newer_than, read_feed
 
 STOP = set("about after against their there which would could should these those where while being "
@@ -68,12 +68,10 @@ class GdeltCollector:
         errors = 0
         queries = self._queries()
         for i, (country, query) in enumerate(queries):
-            if i and self.cfg.gdelt_delay:
-                await asyncio.sleep(self.cfg.gdelt_delay)
             params = {"query": query, "mode": "artlist", "maxrecords": 50, "format": "json",
                       "timespan": "30min", "sort": "datedesc"}
             try:
-                body = (await get(client, self.cfg.urls["gdelt"], params=params, timeout=45)).text.strip()
+                body = (await gdelt_get(client, self.cfg.urls["gdelt"], self.cfg.gdelt_delay, params=params, timeout=45)).text.strip()
                 articles = [] if not body else __import__("json").loads(body).get("articles", [])
             except Exception:
                 errors += 1

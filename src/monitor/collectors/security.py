@@ -14,7 +14,7 @@ import httpx
 from ..config import Config
 from ..models import Event, norm_ts, now_iso, stable_id, to_iso
 from ..store import Store
-from .base import get, get_json, get_text
+from .base import gdelt_get, get, get_json, get_text
 from .feeds import newer_than, read_feed
 
 ORIGIN_RE = [
@@ -444,7 +444,7 @@ class GdeltTopicCollector:
     async def fetch(self, client: httpx.AsyncClient) -> list[Event]:
         params = {"query": self.query, "mode": "artlist", "maxrecords": 50, "format": "json",
                   "timespan": self.timespan, "sort": "datedesc"}
-        body = (await get(client, self.cfg.urls["gdelt"], params=params, timeout=45)).text.strip()
+        body = (await gdelt_get(client, self.cfg.urls["gdelt"], self.cfg.gdelt_delay, params=params, timeout=45)).text.strip()
         articles = [] if not body else json.loads(body).get("articles", [])
         out = []
         for a in articles:

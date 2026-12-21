@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import Protocol
 
 import httpx
@@ -29,3 +31,29 @@ async def get_json(client: httpx.AsyncClient, url: str, **kw):
 
 async def get_text(client: httpx.AsyncClient, url: str, **kw) -> str:
     return (await get(client, url, **kw)).text
+
+
+_gdelt_lock: asyncio.Lock | None = None
+_gdelt_last = 0.0
+
+
+async def gdelt_get(client: httpx.AsyncClient, url: str, spacing: float, **kw) -> httpx.Response:
+    """GET a GDELT con una sola petición a la vez y `spacing` segundos entre ellas, para todos los colectores.
+    Si responde 429, espera y reintenta una vez."""
+    global _gdelt_lock, _gdelt_last
+    if _gdelt_lock is None:
+        _gdelt_lock = asyncio.Lock()
+    async with _gdelt_lock:
+        for attempt in (0, 1):
+            wait = _gdelt_last + spacing - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            try:
+                return await get(client, url, **kw)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code != 429 or attempt:
+                    raise
+                await asyncio.sleep(max(spacing, 1.0) * 2)
+            finally:
+                _gdelt_last = time.monotonic()
+        raise RuntimeError("inalcanzable")

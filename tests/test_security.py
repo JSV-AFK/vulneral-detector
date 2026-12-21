@@ -19,6 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from test_extra import rss
 
 CFG = Config()
+CFG.gdelt_delay = 0
 U = CFG.urls
 
 
