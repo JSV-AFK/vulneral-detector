@@ -1,0 +1,4 @@
+#!/bin/sh
+# Vulneral Detector en la terminal (Linux, macOS y WSL). Solo necesita Python 3.9 o superior.
+here=$(cd "$(dirname "$0")" && pwd)
+PYTHONPATH="$here" exec python3 -m detector.cli "$@"

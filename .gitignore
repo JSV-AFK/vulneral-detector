@@ -7,7 +7,7 @@
 __pycache__/
 .pytest_cache/
 node_modules/
-web/src.antes-de-*/
+pagina-web/web/src.antes-de-*/
 # configuración y skills del asistente de código
 .claude/
 .agents/
