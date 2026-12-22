@@ -1,18 +1,24 @@
+# Sin saltos de versión mayor. Los arreglos de seguridad llegan igual.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /pagina-web/web
     schedule: { interval: weekly }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
     groups:
       menores: { update-types: [minor, patch] }
   - package-ecosystem: pip
     directory: /pagina-web
+    versioning-strategy: increase-if-necessary
     schedule: { interval: weekly }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
     groups:
       menores: { update-types: [minor, patch] }
   - package-ecosystem: docker
     directory: /pagina-web
     schedule: { interval: monthly }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
