@@ -5,11 +5,13 @@ import contextlib
 import json
 import os
 import pathlib
+import time
 from typing import AsyncIterator
 
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .bus import Bus
@@ -21,6 +23,10 @@ from .names import own_of
 from .relevant import relevant
 from .summary import summary
 from .store import Store
+
+
+CACHE_SECONDS = 15  # los visitantes comparten cada consulta durante este tiempo
+CACHE_ENTRIES = 200  # los parámetros los elige quien visita: sin tope la memoria crecería sin fin
 
 
 def _sse(seq: int, status: str, e: Event) -> str:
@@ -68,6 +74,35 @@ def create_app(store: Store, bus: Bus, health: dict, cfg: Config, scheduler=None
                 await scheduler.client.aclose()
 
     app = FastAPI(title="Vulneral Detector", lifespan=lifespan)
+    cached: dict[str, tuple[float, bytes, dict]] = {}
+    locks: dict[str, asyncio.Lock] = {}
+
+    # Se registra antes que los demás para quedar por dentro: el token y CORS se aplican siempre.
+    @app.middleware("http")
+    async def share_answers(request: Request, call_next):
+        if request.method != "GET" or not request.url.path.startswith("/api/"):
+            return await call_next(request)
+        key = f"{request.url.path}?{request.url.query}"
+        lock = locks.get(key)
+        if lock is None:
+            lock = locks[key] = asyncio.Lock()
+            if len(locks) > CACHE_ENTRIES:
+                locks.pop(next(iter(locks)))
+        hit = cached.get(key)
+        # mientras alguien la recalcula, los demás reciben la anterior en vez de hacer cola
+        if not (hit and (time.monotonic() - hit[0] < CACHE_SECONDS or lock.locked())):
+            async with lock:
+                hit = cached.get(key)
+                if not (hit and time.monotonic() - hit[0] < CACHE_SECONDS):
+                    response = await call_next(request)
+                    if response.status_code != 200:
+                        return response
+                    body = b"".join([chunk async for chunk in response.body_iterator])
+                    hit = cached[key] = (time.monotonic(), body, dict(response.headers))
+                    if len(cached) > CACHE_ENTRIES:
+                        cached.pop(min(cached, key=lambda k: cached[k][0]))
+        return Response(hit[1], headers=hit[2])
+
     origins = os.environ.get("MONITOR_CORS", "*").split(",")
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET"], allow_headers=["*"],
                        expose_headers=["*"])
@@ -89,6 +124,9 @@ def create_app(store: Store, bus: Bus, health: dict, cfg: Config, scheduler=None
                 if given != token:
                     return JSONResponse({"error": "token requerido"}, status_code=401)
             return await call_next(request)
+
+    # el último registrado es el más externo; el canal en vivo (text/event-stream) queda sin comprimir
+    app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=5)
 
     @app.get("/api/events")
     def events(kind: str | None = None, severity: str | None = None, q: str | None = None,

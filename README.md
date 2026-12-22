@@ -105,6 +105,7 @@ flowchart LR
 | SQLite | Guardar y unir los eventos | Un solo archivo, sin servidor de base de datos que instalar |
 | FastAPI y Uvicorn | API y entrega de la web | Ligeros y asíncronos, como los recolectores |
 | Server-Sent Events | Actualizar en vivo | Los datos solo van del servidor al navegador; no hace falta WebSocket |
+| Memoria de 15 segundos y gzip | Atender a varias personas | Cada consulta se calcula una vez para todos y viaja comprimida |
 | React 18 y Vite | Interfaz | Componentes para muchos apartados y compilación rápida |
 | `d3-geo`, `topojson-client`, `world-atlas` | El globo | Proyectan el mapa en el navegador sin depender de un servicio de mapas |
 | `simple-icons` | Logos de tecnologías | Los incluye en la propia web, sin pedirlos a terceros |
@@ -152,7 +153,7 @@ La interfaz ya viene compilada. La primera vez las fuentes tardan unos minutos e
 
 El proyecto está **en desarrollo**.
 
-- La web todavía no aguanta muchas visitas a la vez: en una prueba local, con 10 cargas simultáneas una respuesta típica tardó 18 segundos, y con 30 fallaron peticiones.
+- En una prueba local, la web atendió 60 cargas simultáneas sin fallos; la peor respuesta tardó 6 segundos. No se ha probado a través de internet.
 - Ninguna fuente pública es instantánea y los titulares se muestran en su idioma original.
 - La terminal no se ha probado en macOS.
 - Antes de publicar la web en internet hay que revisar las condiciones de cada fuente.
