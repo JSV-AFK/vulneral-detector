@@ -134,3 +134,12 @@ async def test_index_drop_emits_event_and_missing_data_is_survived():
     async with httpx.AsyncClient() as client:
         ev = await StocksCollector(cfg).fetch(client)
     assert len(ev) == 1 and ev[0].data["drop_pct"] == -3.0 and "S&P 500" in ev[0].title
+
+
+@respx.mock
+async def test_stocks_does_not_pose_as_chrome_and_reports_the_reason():
+    route = respx.get(url__startswith="https://query1.finance.yahoo.com/").respond(status_code=429)
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(RuntimeError, match="429"):
+            await StocksCollector(Config()).fetch(client)
+    assert "Chrome" not in route.calls[0].request.headers["user-agent"]

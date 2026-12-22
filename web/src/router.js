@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 
 // Rutas por hash. #/seguridad y #/seguridad/<modulo> abren la categoría. Cualquier otro hash es el inicio.
 export function parseHash(h = location.hash) {
-  const m = h.match(/^#\/seguridad(?:\/([\w-]+))?/)
-  return m ? { page: 'seguridad', module: m[1] || 'resumen' } : { page: 'home', module: '' }
+  const m = h.match(/^#\/(seguridad|ia|ingenieria|frentes|tecnologia)(?:\/([\w-]+))?/)
+  return m ? { page: m[1], module: m[2] || '' } : { page: 'home', module: '' }
 }
 
 export function useRoute() {

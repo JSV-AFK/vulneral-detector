@@ -1,0 +1,23 @@
+import { DEFAULTS, shouldNotify } from '../src/prefs.js'
+import { matchesTech, termsFor } from '../src/mytech.js'
+import assert from 'node:assert'
+const ev = (o) => ({ id: 'x', kind: 'vuln', severity: 'medium', alert: false, title: 'Docker escape', tags: [], data: {}, ...o })
+const p = (mytech) => ({ ...DEFAULTS, mytech: { ...DEFAULTS.mytech, ...mytech } })
+assert(matchesTech(ev({}), ['docker']))
+assert(!matchesTech(ev({ title: 'GitHub flaw' }), ['git']), 'git no es github')
+assert(matchesTech(ev({ title: 'k8s bug' }), ['kubernetes']))
+assert(matchesTech(ev({ title: 'Zig bug' }), ['zig']), 'tecnología escrita a mano')
+assert.deepStrictEqual(termsFor(['aws']), ['aws', 'amazon web services'])
+const own = (o) => ev({ own_of: ['docker'], ...o })
+assert.strictEqual(shouldNotify(own({}), p({ techs: ['docker'] })).why, 'tu tecnología')
+assert(!shouldNotify(ev({}), p({ techs: ['docker'] })), 'una mención no avisa')
+assert(shouldNotify(ev({ kind: 'engineering', title: 'Docker outage' }), p({ techs: ['docker'], notify: ['noticia'] })), 'noticia que lo nombra en el título')
+assert(shouldNotify(ev({ data: { products: ['Zig'] } }), p({ techs: ['zig'] })), 'producto escrito a mano')
+assert(!shouldNotify(ev({}), p({ techs: ['docker'], notify: ['noticia'] })), 'tipo no pedido')
+assert(!shouldNotify(ev({}), p({ techs: ['aws'] })))
+assert(!shouldNotify(ev({ alert: true, severity: 'critical' }), p({}), 'updated'), 'una actualización sola no avisa')
+assert(shouldNotify(own({ data: { patch_status: 'parche_disponible' } }), p({ techs: ['docker'], notify: ['parche'] }), 'updated'))
+assert(!shouldNotify(ev({}), p({ techs: ['docker'], notify: ['vuln'] }), 'updated'))
+assert(shouldNotify(own({}), p({ techs: ['docker'], notify: ['actualizacion'] }), 'updated'))
+assert(!matchesTech(ev({ title: 'github.com/cri-o/x: flaw' }), ['github']), 'ruta de paquete')
+console.log('mytech ok')

@@ -29,15 +29,16 @@ export default function Categories() {
             </div>
             <span className="ct-go">Abrir categoría →</span>
           </a>
-          {[['Geopolítica', 'Crisis diplomáticas, sanciones y conflictos entre países.'],
-            ['Economía y mercados', 'Monedas, bolsas y señales de crisis financiera.'],
-            ['Desastres y salud', 'Sismos, desastres naturales y brotes.']].map(([t2, d]) => (
-            <div key={t2} className="ct-card off">
-              <span className="chip">Próximamente</span>
-              <h3>{t2}</h3>
+          {[['ia', 'Inteligencia artificial', 'Lanzamientos, investigación, incidentes, seguridad y regulación de la IA.', t.ai],
+            ['ingenieria', 'Ingeniería', 'Fallos de software, infraestructura y retiros de productos.', t.engineering],
+            ['tecnologia', 'Mi tecnología', 'Elige lo que usas y recibe solo lo que te afecta.', null]].map(([id, name, d, n]) => (
+            <a key={id} className="ct-card on" href={`#/${id}`}>
+              <span className="chip ok">Disponible</span>
+              <h3>{name}</h3>
               <p>{d}</p>
-              <span className="ct-go">Hoy ya aparece resumido en el inicio</span>
-            </div>
+              {n !== null && <div className="ct-stats"><span><b>{n || 0}</b> eventos</span></div>}
+              <span className="ct-go">Abrir categoría →</span>
+            </a>
           ))}
         </div>
       </div>

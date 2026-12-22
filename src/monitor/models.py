@@ -9,7 +9,7 @@ from typing import Any
 
 SEVERITIES = ["info", "low", "medium", "high", "critical"]
 KINDS = ["vuln", "diplomacy", "market", "cyber", "infra", "disaster", "health",
-         "ioc", "advisory", "detection", "research", "regulation", "cyberwar", "cert"]
+         "ioc", "advisory", "detection", "research", "regulation", "cyberwar", "cert", "ai", "engineering"]
 
 
 def sev_rank(s: str | None) -> int:
@@ -50,7 +50,10 @@ def norm_ts(value: Any) -> str:
         try:
             return to_iso(datetime.fromisoformat(s.replace("Z", "+00:00")))
         except ValueError:
-            return to_iso(parsedate_to_datetime(s))
+            try:
+                return to_iso(parsedate_to_datetime(s))
+            except (ValueError, TypeError):
+                return to_iso(datetime.strptime(s, "%B %d, %Y"))  # CPSC
     except Exception:
         return ""
 
@@ -76,6 +79,11 @@ class Event:
     rowid: int = 0
     seq: int = 0
     updated_at: str = ""
+
+    def __post_init__(self) -> None:
+        # Los enlaces vienen de fuentes externas y acaban en un href: solo web.
+        if not str(self.url or "").lower().startswith(("http://", "https://")):
+            self.url = ""
 
     def to_dict(self) -> dict:
         return asdict(self)

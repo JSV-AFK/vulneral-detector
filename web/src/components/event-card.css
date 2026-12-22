@@ -13,3 +13,10 @@
 .ev-why { margin: 6px 0 0; font-size: 13px; color: var(--accent); }
 .ev-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
 .ev-score { color: var(--high); }
+
+.ev[class*='tone-'] .ev-bar { background: var(--tone); }
+.ev { transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s; }
+.ev:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 8px 28px rgba(176, 38, 255, 0.22); }
+/* Aparece al entrar en pantalla, donde el navegador lo admite. */
+@supports (animation-timeline: view()) { .ev { animation: ev-in linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; } }
+@keyframes ev-in { from { opacity: 0; translate: 0 22px; } }

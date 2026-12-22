@@ -5,8 +5,8 @@ import NotificationMenu from '../../notifications/NotificationMenu.jsx'
 import './style.css'
 
 const LINKS = [
-  ['vulnerabilidades', 'Vulnerabilidades'], ['directorio', 'Directorio'], ['diplomacia', 'Diplomacia'],
-  ['mercados', 'Mercados'], ['frentes', 'Más frentes'], ['fuentes', 'Fuentes'],
+  ['resumen', 'Resumen'], ['parchea', 'Parchea hoy'], ['relevante', 'Relevante'], ['nube', 'Nube'], ['vulnerabilidades', 'Vulnerabilidades'], ['diplomacia', 'Diplomacia'],
+  ['mercados', 'Mercados'],
 ]
 
 export default function AnnouncementNav() {
@@ -29,10 +29,14 @@ export default function AnnouncementNav() {
       </div>
       <nav className="an-nav">
         <div className="wrap an-nav-in">
-          <a className="an-brand" href="#top"><svg width="22" height="22" viewBox="0 0 64 64" aria-hidden><circle cx="32" cy="32" r="20" fill="none" stroke="#2a3140" strokeWidth="5"/><circle cx="32" cy="32" r="11" fill="none" stroke="#6ea8ff" strokeWidth="5"/><circle cx="32" cy="32" r="4" fill="#ff5c5c"/></svg>Vulneral Detector</a>
+          <a className="an-brand" href="#top"><svg width="22" height="22" viewBox="0 0 64 64" aria-hidden><circle cx="32" cy="32" r="20" fill="none" stroke="#2a1c42" strokeWidth="5"/><circle cx="32" cy="32" r="11" fill="none" stroke="#b026ff" strokeWidth="5"/><circle cx="32" cy="32" r="4" fill="#ff5c5c"/></svg>Vulneral Detector</a>
           <div className="an-links">
-            <a className="an-cat" href="#/seguridad">Seguridad informática</a>
+            <a className="an-cat" href="#/seguridad">Seguridad</a>
+            <a className="an-cat" href="#/ia">IA</a>
+            <a className="an-cat" href="#/ingenieria">Ingeniería</a>
+            <a className="an-cat" href="#/tecnologia">Mi tecnología</a>
             {LINKS.map(([id, t]) => <a key={id} href={`#${id}`}>{t}</a>)}
+            <a href="#/frentes">Frentes</a>
           </div>
           <div className="an-tools">
             <span className={`an-live ${live.connected ? 'on' : ''}`} title={live.connected ? 'Conectado en vivo' : 'Reconectando'}>

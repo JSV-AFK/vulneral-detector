@@ -1,2 +1,20 @@
 .fr-check { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); cursor: pointer; }
 .fr-root .tab small { margin-left: 6px; font-size: 11px; background: var(--panel-2); border-radius: 999px; padding: 1px 7px; color: var(--muted); }
+
+.cl-chart { margin: 0 0 14px; padding: 16px 18px; }
+.cl-chart figcaption { font-weight: 600; margin-bottom: 10px; }
+.cl-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 36px; gap: 12px; align-items: end; padding: 6px 0; }
+.cl-name small { display: block; color: var(--muted); font-size: 12px; }
+.cl-row b { font-variant-numeric: tabular-nums; text-align: right; }
+.cl-days { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1px; height: 48px; border-bottom: 1px solid var(--line); }
+.cl-day { display: flex; align-items: flex-end; min-width: 0; }
+.cl-day:hover { background: var(--panel-2); }
+.cl-day i { display: block; width: 100%; min-height: 4px; background: var(--electric); border-radius: 4px 4px 0 0; transform-origin: bottom; animation: cl-grow 0.8s ease-out; }
+@keyframes cl-grow { from { transform: scaleY(0); } }
+.cl-axis > div { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+.cl-note { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; }
+.cl-item { padding: 12px 16px; margin-bottom: 10px; }
+.cl-item.live { border-color: var(--critical); }
+.cl-item h3 { margin: 8px 0 4px; font-size: 15px; overflow-wrap: anywhere; }
+.cl-item p { margin: 0; color: var(--muted); font-size: 13px; }
+@media (max-width: 560px) { .cl-row { grid-template-columns: 92px minmax(0, 1fr) 24px; gap: 6px; } .cl-days { gap: 1px; } }

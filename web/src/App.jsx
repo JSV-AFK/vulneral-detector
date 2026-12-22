@@ -3,16 +3,21 @@ import { LiveProvider } from './LiveContext.jsx'
 import { useRoute } from './router.js'
 import Toasts from './notifications/Toasts.jsx'
 import AnnouncementNav from './sections/announcement-nav/App.jsx'
-import Hero from './sections/hero/App.jsx'
+import WarRoom from './sections/war/App.jsx'
+import Summary from './sections/summary/App.jsx'
+import MyTech from './sections/mytech/App.jsx'
+import TechNews from './sections/mytech/TechNews.jsx'
+import PatchNow from './sections/relevant/PatchNow.jsx'
+import Relevant from './sections/relevant/App.jsx'
 import Categories from './sections/categories/App.jsx'
 import Vulnerabilities from './sections/vulnerabilities/App.jsx'
-import Directory from './sections/directory/App.jsx'
 import Diplomacy from './sections/diplomacy/App.jsx'
 import Markets from './sections/markets/App.jsx'
 import Fronts from './sections/fronts/App.jsx'
+import CloudSection from './sections/fronts/CloudSection.jsx'
 import Sources from './sections/sources/App.jsx'
 import Footer from './sections/footer/App.jsx'
-import Security from './sections/security/App.jsx'
+import Category, { CATEGORIES } from './sections/security/App.jsx'
 
 export default function App() {
   const route = useRoute()
@@ -27,15 +32,18 @@ export default function App() {
     <LiveProvider>
       <AnnouncementNav />
       <main>
-        {route.page === 'seguridad' ? <Security module={route.module} /> : (
+        {route.page === 'tecnologia' ? <MyTech module={route.module} /> : route.page === 'frentes' ? <Fronts /> : CATEGORIES[route.page] ? <Category key={route.page} page={route.page} module={route.module} /> : (
           <>
-            <Hero />
+            <TechNews />
+            <WarRoom />
+            <Summary />
             <Categories />
-            <Vulnerabilities />
-            <Directory />
-            <Diplomacy />
+            <PatchNow />
+            <Relevant />
+            <CloudSection />
             <Markets />
-            <Fronts />
+            <Vulnerabilities />
+            <Diplomacy />
             <Sources />
           </>
         )}

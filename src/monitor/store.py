@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from .models import Event, max_sev, now_iso, to_iso
 
 PATCH_RANK = {None: 0, "desconocido": 0, "sin_parche": 1, "parche_disponible": 2}
-LIST_KEYS = {"fixed_versions", "products", "sources", "country"}
+LIST_KEYS = {"fixed_versions", "affected", "products", "sources", "country"}
 BOOL_KEYS = {"exploited", "ransomware"}
 
 SCHEMA = """
@@ -65,6 +65,9 @@ class Store:
         self.db.row_factory = sqlite3.Row
         if path != ":memory:":
             self.db.execute("PRAGMA journal_mode=WAL")
+            # En discos lentos (/mnt/c en WSL) sin esto las consultas tardan segundos.
+            self.db.execute("PRAGMA synchronous=NORMAL")  # seguro con WAL
+            self.db.execute("PRAGMA cache_size=-65536")  # 64 MB en memoria
         self.db.executescript(SCHEMA)
         self.db.commit()
 
@@ -144,7 +147,12 @@ class Store:
 
             if sig(m) == sig(existing):
                 return "same", existing, existing.rowid
-            m.data["updates"] = int(existing.data.get("updates", 0)) + 1
+
+            def material(ev: Event):  # EPSS cambia a diario: se guarda, pero no cuenta como novedad
+                d = {k: v for k, v in ev.data.items() if k not in ("updates", "epss", "sources", "affected")}
+                return (ev.title, ev.severity, ev.alert, ev.url, ev.published_at, sorted(ev.tags), d)
+
+            m.data["updates"] = int(existing.data.get("updates", 0)) + (material(m) != material(existing))
             m.seq = self._next_seq()
             self.db.execute(
                 "UPDATE events SET severity=?,title=?,published_at=?,url=?,tags=?,data=?,alert=?,score=?,updated_at=?,seq=? WHERE id=?",
@@ -155,7 +163,7 @@ class Store:
             return status, m, existing.rowid
 
     def list_events(self, kind=None, severity=None, q=None, only_alerts=False, patch_status=None,
-                    country=None, limit=200, before=None, tag=None) -> list[Event]:
+                    country=None, limit=200, before=None, tag=None, exploited=False) -> list[Event]:
         where, args = [], []
         if tag:
             where.append("tags LIKE ?"); args.append(f'%"{tag}"%')
@@ -165,6 +173,8 @@ class Store:
             where.append("severity=?"); args.append(severity)
         if only_alerts:
             where.append("alert=1")
+        if exploited:
+            where.append("json_extract(data,'$.exploited')")
         if patch_status:
             where.append("json_extract(data,'$.patch_status')=?"); args.append(patch_status)
         if country:
@@ -289,6 +299,12 @@ class Store:
         with self._lock:
             return self.db.execute(sql, args).fetchone()["n"]
 
+    def count_alerts(self, hours: int = 24) -> int:
+        cutoff = to_iso(datetime.now(timezone.utc) - timedelta(hours=hours))
+        with self._lock:
+            return self.db.execute("SELECT COUNT(*) AS n FROM events WHERE alert=1 AND detected_at>=?",
+                                   (cutoff,)).fetchone()["n"]
+
     def totals(self) -> dict[str, int]:
         with self._lock:
             rows = self.db.execute("SELECT kind, COUNT(*) AS n FROM events GROUP BY kind").fetchall()
@@ -331,6 +347,19 @@ class Store:
                 "(SELECT symbol, MAX(ts) AS mts FROM prices GROUP BY symbol) m "
                 "ON p.symbol=m.symbol AND p.ts=m.mts").fetchall()
         return {r["symbol"]: r["value"] for r in rows}
+
+    def price_history(self, hours: int = 168, points: int = 120) -> dict[str, list]:
+        cutoff = to_iso(datetime.now(timezone.utc) - timedelta(hours=hours))
+        with self._lock:
+            rows = self.db.execute("SELECT symbol, ts, value FROM prices WHERE ts>=? ORDER BY ts, rowid",
+                                   (cutoff,)).fetchall()
+        series: dict[str, list] = {}
+        for r in rows:
+            series.setdefault(r["symbol"], []).append([r["ts"], r["value"]])
+        for sym, s in series.items():
+            step = -(-len(s) // points)  # techo: como mucho `points`, más el último
+            series[sym] = s[::step] + ([s[-1]] if (len(s) - 1) % step else [])
+        return series
 
     # ---- estado ----
     def get_state(self, key: str) -> str | None:

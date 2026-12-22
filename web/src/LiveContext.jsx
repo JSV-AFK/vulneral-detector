@@ -51,8 +51,8 @@ export function LiveProvider({ children }) {
     const offState = onLiveState(setConnected)
     const off = onLive(({ status, event }) => {
       if (status === 'replay') { if (event.alert) setMissed((n) => n + 1); return }
-      if (status !== 'new' && status !== 'alerted') return
-      const verdict = shouldNotify(event, prefsRef.current)
+      if (status !== 'new' && status !== 'alerted' && status !== 'updated') return
+      const verdict = shouldNotify(event, prefsRef.current, status)
       if (verdict) deliver(event, verdict.why)
     })
     return () => { off(); offState() }

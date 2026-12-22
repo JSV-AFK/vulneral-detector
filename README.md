@@ -1,10 +1,50 @@
 # Vulneral Detector
 
-Panel local de amenazas con peso mundial. Vulnerabilidades (todas, con estado de parche), directorio de hallazgos, diplomacia (China, EE. UU., España, Japón, Colombia, Israel), divisas (USD, EUR, JPY, COP y BTC), ciberataques, caídas de nube, sismos, brotes de salud y sanciones. Las alertas aparecen dentro del panel, sin mensajería.
+**Todo lo que falla en el mundo, visto desde la ingeniería y la ciberseguridad.** Un panel propio que lee fuentes públicas y oficiales y muestra vulnerabilidades con su estado de parche, incidentes, caídas de nube, fallos de software e infraestructura, avances y problemas de la IA, diplomacia y mercados. Sin cuentas, sin pagos y sin intermediarios de mensajería.
 
-## Categorías
+![Inicio: globo interactivo y alertas en vivo](docs/img/inicio.png)
 
-El inicio es un resumen. La categoría **Seguridad informática** (`#/seguridad`) agrega estos módulos:
+## Qué incluye
+
+| Apartado | Para qué sirve |
+|---|---|
+| Sala de guerra | Globo con los países vigilados y alertas en vivo |
+| Resumen | Lo más grave de las últimas 24 horas, listo para copiar |
+| Parchea hoy | Fallas explotadas que ya tienen parche |
+| Relevante y Vulnerabilidades | Qué es nuevo, qué se parchó, qué se actualizó y qué sigue igual |
+| Seguridad informática (`#/seguridad`) | Indicadores, incidentes, grupos de amenaza, día cero, reglas de detección y más |
+| Inteligencia artificial (`#/ia`) | Lanzamientos, investigación, incidentes, seguridad y regulación |
+| Ingeniería (`#/ingenieria`) | Fallos de software, infraestructura, retiros de productos y caídas de nube |
+| Mi tecnología (`#/tecnologia`) | Solo lo que afecta a lo que tú usas |
+| Nube, mercados y diplomacia | Reportes por proveedor, divisas y noticias por país |
+
+## Mi tecnología
+
+![Panel con veredicto por versión](docs/img/mi-tecnologia.png)
+
+- Eliges tus tecnologías (Docker, AWS, nginx, Python…) y, si quieres, tu versión.
+- El panel separa las fallas **directas** (del producto) de las **relacionadas** (plugins, librerías y menciones).
+- Cuando la fuente publica los rangos afectados, dice si tu versión está afectada y a cuál actualizar. Si no hay datos suficientes, dice «sin confirmar».
+- Puedes compartir tu selección con un enlace y elegir de qué quieres avisos.
+- La selección se guarda solo en tu navegador.
+
+## Inicio rápido
+
+```bash
+git clone https://github.com/JSV-AFK/vulneral-detector
+cd vulneral-detector
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+PYTHONPATH=src python -m monitor serve     # abre http://localhost:8765
+```
+
+La interfaz ya viene compilada. La primera vez las fuentes tardan unos minutos en llenar el panel.
+
+## Cómo está hecho
+
+Python (FastAPI y SQLite) recoge y combina las fuentes; React y Vite muestran el panel, que se actualiza en vivo.
+
+## Seguridad informática en detalle
 
 | Módulo | Qué muestra | Fuentes |
 |---|---|---|
@@ -15,8 +55,8 @@ El inicio es un resumen. La categoría **Seguridad informática** (`#/seguridad`
 | Patch Intelligence | Parches para fallos críticos o explotados y boletines | CVE.org, KEV, boletines de proveedores |
 | Detection Engineering | Reglas Sigma y YARA nuevas | SigmaHQ, signature-base (GitHub) |
 | Certificate Watch | Certificados nuevos y emisores nunca vistos en tus dominios | crt.sh |
-| Cyber Warfare | Ciberataques ligados a conflictos entre países | Google News RSS |
-| Cyber Regulation | Normas, multas y obligaciones | Google News RSS |
+| Cyber Warfare | Ciberataques ligados a conflictos entre países | Feeds RSS de medios especializados |
+| Cyber Regulation | Normas, multas y obligaciones | Feeds RSS de medios y organismos oficiales |
 | Security Research | Publicaciones técnicas | Google TAG, Microsoft, Project Zero, Talos, Unit 42, Krebs, BleepingComputer, The Hacker News, SANS, Cloudflare |
 | Avisos oficiales | Campañas, ICS y alertas tempranas | CISA, CISA ICS, CERT-EU, NCSC UK, INCIBE |
 | Amenazas contra IA | Técnicas de ataque contra sistemas de IA | MITRE ATLAS |
@@ -29,21 +69,17 @@ Fuentes más pesadas: ATT&CK baja un archivo de unos 40 MB una vez al día y nec
 
 La campana de la barra abre el historial y las preferencias: avisos en pantalla, sonido, avisos del navegador, categorías, severidad mínima, países, palabras clave y horas de silencio. Se guardan en cada navegador. Los avisos del sistema exigen `localhost` o HTTPS, y el permiso del navegador.
 
-## Ejecutar en local (WSL o Linux)
+## Desarrollo
 
 ```bash
-cd /mnt/c/proyectos/vulneral-detector
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
 PYTHONPATH=src python -m monitor check     # prueba cada fuente en vivo
-PYTHONPATH=src python -m monitor serve     # abre http://localhost:8765
+PYTHONPATH=src python -m pytest -q         # pruebas del servidor
+cd web && npm install && npm test          # pruebas de la interfaz
+npm run dev                                # puerto 5173, con proxy a 8765
+npm run build                              # vuelve a compilar web/dist
 ```
 
-La interfaz ya viene compilada en `web/dist`. Para cambiarla: `cd web && npm install && npm run dev` (puerto 5173, con proxy a 8765) y `npm run build`.
-
-## Primer paso: verifica las fuentes
-
-`check` imprime qué fuentes responden. Varias direcciones de RSS en `config.json` son estimaciones (php.net, MSRC, Debian, Cisco, Departamento de Estado, OFAC, Consejo de la UE, OMS, ransomware.live). Corrige las que fallen en `config.json` y vuelve a ejecutar. La sección Fuentes del panel muestra el error de cada una.
+Si una fuente falla, el apartado Fuentes del panel muestra el error; las direcciones se corrigen en `config.json`.
 
 ## Otros equipos y celular
 
@@ -66,12 +102,24 @@ En AWS: una instancia pequeña (EC2 o Lightsail) o ECS Fargate con un volumen pe
 
 `MONITOR_DB`, `MONITOR_PORT`, `MONITOR_HOST`, `MONITOR_CONFIG`, `MONITOR_WEB`, `MONITOR_TOKEN`, `MONITOR_CORS`, `GITHUB_TOKEN` (sube el límite de la API de avisos de GitHub).
 
-## Límites honestos
+## Fuente con clave
 
-Ninguna fuente pública es instantánea. Espera de 2 a 10 minutos entre la publicación y la alerta. CVE no tiene un campo de "sin parche": ese estado se deduce de la descripción. La primera vuelta de cada fuente guarda datos sin alertar.
+Sin esta variable, la sección Fuentes la muestra en rojo y el resto funciona igual. No pongas la clave en `config.json`.
 
-## Pruebas
+| Variable | Cómo se obtiene | Condición |
+|---|---|---|
+| `GUARDIAN_API_KEY` | https://open-platform.theguardian.com/access/ | Gratis solo para uso no comercial |
 
 ```bash
-PYTHONPATH=src python -m pytest -q
+export GUARDIAN_API_KEY=tu-clave
+PYTHONPATH=src python -m monitor serve
 ```
+
+## Límites honestos
+
+- Ninguna fuente pública es instantánea: espera de 2 a 10 minutos entre la publicación y la alerta.
+- No ver un aviso no significa estar a salvo. Confirma en la fuente oficial antes de decidir sobre un sistema importante.
+- CVE no tiene un campo de «sin parche»: ese estado se deduce de la descripción.
+- La primera vuelta de cada fuente guarda datos sin alertar.
+- Antes de publicarlo en internet, revisa las condiciones de uso de cada fuente y define `MONITOR_TOKEN`.
+- No es asesoría de inversión ni de seguridad. Los logos son marcas de sus dueños.

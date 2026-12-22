@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timedelta, timezone
 
 import httpx
 
 from ..config import Config
+from ..affected import from_osv
 from ..models import Event, norm_ts, now_iso, to_iso
 from ..store import Store
-from .base import get_json, get_text
+from .base import fetch_records, get_text
 
 PER_CYCLE = 50
 
@@ -39,7 +39,7 @@ def parse_osv(v: dict) -> Event | None:
         published_at=norm_ts(v.get("published")), url=f"https://osv.dev/vulnerability/{v['id']}",
         tags=ecos + [p.lower() for p in pkgs],
         data={"products": pkgs, "ecosystems": ecos, "patch_status": "parche_disponible" if fixed else "desconocido",
-              "fixed_versions": list(dict.fromkeys(fixed)), "osv_id": v["id"]})
+              "fixed_versions": list(dict.fromkeys(fixed)), "affected": from_osv(v), "osv_id": v["id"]})
 
 
 class OsvCollector:
@@ -64,16 +64,8 @@ class OsvCollector:
                 break  # el índice viene ordenado de más reciente a más antiguo
         rows.sort()
         rows = rows[:PER_CYCLE]
-        sem = asyncio.Semaphore(8)
-
-        async def one(ident: str):
-            async with sem:
-                try:
-                    return parse_osv(await get_json(client, self.cfg.urls["osv_vuln"].format(id=ident)))
-                except Exception:
-                    return None
-
-        events = [e for e in await asyncio.gather(*(one(i) for _, i in rows)) if e]
+        urls = [self.cfg.urls["osv_vuln"].format(id=i) for _, i in rows]
+        events = await fetch_records(client, self.store, "retry:osv", urls, parse_osv, PER_CYCLE)
         if rows:
             self.store.set_state(self.KEY, rows[-1][0])
         return events

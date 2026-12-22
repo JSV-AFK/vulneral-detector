@@ -160,23 +160,20 @@ def parse_yahoo_chart(js: dict) -> tuple[float, float, str] | None:
 class StocksCollector:
     """Caídas fuertes de índices bursátiles frente al cierre anterior, vía Yahoo Finance."""
     name = "stocks"
-    BROWSER_UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                                "Chrome/124.0 Safari/537.36"}
-
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
         self.interval = cfg.intervals.get(self.name, 300)
 
     async def fetch(self, client: httpx.AsyncClient) -> list[Event]:
         thr = self.cfg.market_drop_pct.get("index", 2.0)
-        out, failures = [], 0
+        out, failures, reason = [], 0, "respuesta sin datos"
         for symbol, label in self.cfg.stock_symbols.items():
             try:
-                js = await get_json(client, self.cfg.urls["yahoo_chart"].format(symbol=quote(symbol)),
-                                    headers=self.BROWSER_UA)
+                # Sin fingir ser un navegador: Yahoo responde 429 a un User-Agent de Chrome falso.
+                js = await get_json(client, self.cfg.urls["yahoo_chart"].format(symbol=quote(symbol)))
                 parsed = parse_yahoo_chart(js)
-            except Exception:
-                parsed = None
+            except Exception as ex:
+                parsed, reason = None, str(ex).split("\n")[0]
             if parsed is None:
                 failures += 1
                 continue
@@ -190,5 +187,5 @@ class StocksCollector:
                     url=f"https://finance.yahoo.com/quote/{quote(symbol)}",
                     data={"drop_pct": -round(loss, 3), "threshold_pct": thr, "price": price, "asset": symbol}))
         if failures == len(self.cfg.stock_symbols) and failures:
-            raise RuntimeError("ningún índice respondió")
+            raise RuntimeError(f"ningún índice respondió: {reason}")
         return out

@@ -1,4 +1,4 @@
-import { ago, lag, PATCH_LABEL, SEV_LABEL, COUNTRY_LABEL, reasons } from '../utils.js'
+import { ago, lag, PATCH_LABEL, SEV_LABEL, COUNTRY_LABEL, reasons, tone } from '../utils.js'
 import './event-card.css'
 
 function PatchChip({ d }) {
@@ -8,16 +8,19 @@ function PatchChip({ d }) {
   return <span className={`chip ${cls}`}>{PATCH_LABEL[s]}{extra}</span>
 }
 
-export default function EventCard({ e, showReasons = false }) {
+const STATE = { parchada: ['ok', 'Parchada'], actualizada: ['warn', 'Actualizada'], igual: ['', 'Sigue igual'] }
+
+export default function EventCard({ e, showReasons = false, state, note }) {
   const d = e.data || {}
   const countries = (d.country || []).map((c) => COUNTRY_LABEL[c] || c)
   const sources = (d.sources || [e.source]).join(' · ')
   return (
-    <article className={`ev sev-${e.severity}`}>
+    <article className={`ev sev-${e.severity} tone-${tone(e)}`}>
       <div className="ev-bar" aria-hidden />
       <div className="ev-body">
         <div className="ev-top">
           <span className={`chip sev-${e.severity}`}>{SEV_LABEL[e.severity] || e.severity}</span>
+          {state && <span className={`chip ${STATE[state][0]}`}>{STATE[state][1]}</span>}
           {e.kind === 'vuln' && <PatchChip d={d} />}
           {d.exploited && <span className="chip bad">Explotada activamente</span>}
           {d.ransomware && <span className="chip bad">Ransomware</span>}
@@ -30,6 +33,7 @@ export default function EventCard({ e, showReasons = false }) {
           {e.alert && <span className="chip warn">Alerta</span>}
         </div>
         <h3 className="ev-title">{e.url ? <a href={e.url} target="_blank" rel="noreferrer">{e.title}</a> : e.title}</h3>
+        {note}
         {showReasons && <p className="ev-why">Incluido por: {reasons(e).join(' · ')}</p>}
         <p className="ev-meta">
           <span>{sources}</span>

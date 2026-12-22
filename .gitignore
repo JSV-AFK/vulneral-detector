@@ -1,7 +1,14 @@
-monitor.db
-monitor.db-*
+# datos locales: la base y sus copias nunca se suben
+*.db
+*.db-*
+*.db.*
+.env
 .venv/
 __pycache__/
 .pytest_cache/
 node_modules/
-web/node_modules/
+web/src.antes-de-*/
+# configuración y skills del asistente de código
+.claude/
+.agents/
+skills-lock.json

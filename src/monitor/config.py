@@ -41,10 +41,12 @@ def _keywords():
 
 def _intervals():
     return {"cve.org": 120, "kev": 900, "ghsa": 300, "osv": 300, "nvd": 600, "epss": 1800,
-            "vendor-rss": 300, "markets": 60, "stocks": 300, "gdelt": 900, "diplomacy-rss": 900,
-            "hibp": 1800, "ransomware": 900, "status": 300, "usgs": 120, "gdacs": 900, "who": 3600,
+            "vendor-rss": 300, "markets": 60, "stocks": 300, "guardian": 1800, "diplomacy-rss": 900,
+            "hibp": 1800, "ransomware": 900, "cloud-status": 300, "usgs": 120, "product-recalls": 3600, "infra-failures": 3600, "postmortems": 3600, "gdacs": 900, "who": 3600,
             "attack": 86400, "atlas": 86400, "ransom-groups": 21600, "malpkg": 600, "abusech": 900,
-            "sec-feeds": 900, "sec-8k": 1800, "detection": 1800, "certs": 3600, "cyberwar": 1800, "regulation": 3600}
+            "sec-feeds": 900, "sec-8k": 1800, "detection": 1800, "certs": 3600, "cyberwar": 1800, "regulation": 3600,
+            "ai-feeds": 900, "ai-releases": 1800, "ai-incidents": 1800, "ai-security": 1800, "ai-regulation": 3600,
+            "supply-chain": 1800, "software-failures": 1800}
 
 
 def _weights():
@@ -70,10 +72,6 @@ class Config:
     backfill_hours: int = 24
     kev_backfill_days: int = 30
     max_records_per_cycle: int = 60
-    gdelt_terms: list = field(default_factory=lambda: [
-        "sanctions", "ambassador", "diplomatic", "ultimatum", "embargo", "\"severs ties\"",
-        "\"military strike\"", "tariffs"])
-    gdelt_delay: float = 5.0
     quake_min_mag_global: float = 6.0
     quake_min_mag_watch: float = 4.5
     quake_watch_boxes: dict = field(default_factory=lambda: {"colombia": [-4.5, 13.5, -79.5, -66.5]})
@@ -84,25 +82,32 @@ class Config:
         {"name": "microsoft", "url": "https://api.msrc.microsoft.com/update-guide/rss"},
         {"name": "ubuntu", "url": "https://ubuntu.com/security/notices/rss.xml"},
         {"name": "debian", "url": "https://www.debian.org/security/dsa"},
-        {"name": "cisco", "url": "https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml"},
-    ])
+        {"name": "cisco", "url": "https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml"}, "military", "war", "ceasefire", "tariff", "envoy", "peace deal", "foreign affairs", "defense minister", "arancel", "diplomacia", "canciller", "negociaciones", "militar", "guerra", "alto el fuego"])
     diplomacy_feeds: list = field(default_factory=lambda: [
         {"name": "ONU", "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml"},
         {"name": "BBC", "url": "https://feeds.bbci.co.uk/news/world/rss.xml"},
         {"name": "Al Jazeera", "url": "https://www.aljazeera.com/xml/rss/all.xml"},
-        {"name": "Dpto. de Estado EE. UU.", "url": "https://www.state.gov/rss-feed/press-releases/feed/",
-         "country": "usa"},
-        {"name": "OFAC", "url": "https://ofac.treasury.gov/recent-actions/rss.xml",
-         "always": True, "tags": ["sanciones"], "country": "usa"},
-        {"name": "Consejo de la UE", "url": "https://www.consilium.europa.eu/en/rss/pressreleases.ashx",
-         "always": False, "tags": []},
-    ])
+        {"name": "France 24", "url": "https://www.france24.com/en/rss"},
+        {"name": "DW", "url": "https://rss.dw.com/rdf/rss-en-world"},
+        {"name": "New York Times", "url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"},
+        {"name": "South China Morning Post", "url": "https://www.scmp.com/rss/4/feed"},
+        {"name": "Japan Times", "url": "https://www.japantimes.co.jp/feed/"},
+        {"name": "El País", "url": "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/internacional/portada"},
+        {"name": "El Tiempo", "url": "https://www.eltiempo.com/rss/mundo.xml"},
+        {"name": "Cancillería del Reino Unido", "url": "https://www.gov.uk/search/news-and-communications.atom?organisations%5B%5D=foreign-commonwealth-development-office"},
+        {"name": "Consejo de la UE", "url": "https://www.consilium.europa.eu/en/rss/pressreleases.ashx"},
+        {"name": "PBS NewsHour", "url": "https://www.pbs.org/newshour/feeds/rss/world"},
+        {"name": "El Mundo", "url": "https://www.elmundo.es/rss/internacional.xml"},
+        {"name": "Ynetnews", "url": "https://www.ynetnews.com/Integration/StoryRss3082.xml"},
+        {"name": "Departamento de Defensa EE. UU.", "url": "https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=1&Site=945&max=20"},
+        {"name": "Semana", "url": "https://www.semana.com/arc/outboundfeeds/rss/category/mundo/?outputType=xml"},
+        {"name": "Vanguardia", "url": "https://www.vanguardia.com/arc/outboundfeeds/rss/category/mundo/?outputType=xml"}])
     status_feeds: list = field(default_factory=lambda: [
-        {"name": "AWS", "url": "https://status.aws.amazon.com/rss/all.rss"},
-        {"name": "Azure", "url": "https://azure.status.microsoft/en-us/status/feed/"},
-        {"name": "Google Cloud", "url": "https://status.cloud.google.com/en/feed.atom"},
-        {"name": "Cloudflare", "url": "https://www.cloudflarestatus.com/history.atom"},
-        {"name": "GitHub", "url": "https://www.githubstatus.com/history.atom"},
+        {"name": "AWS", "url": "https://history-events-us-west-2-prod.s3.amazonaws.com/historyevents.json", "format": "aws"},
+        {"name": "Azure", "url": "https://azure.status.microsoft/en-us/status/history/", "format": "azure"},
+        {"name": "Google Cloud", "url": "https://status.cloud.google.com/incidents.json", "format": "google"},
+        {"name": "Cloudflare", "url": "https://www.cloudflarestatus.com/api/v2/incidents.json", "format": "statuspage"},
+        {"name": "GitHub", "url": "https://www.githubstatus.com/api/v2/incidents.json", "format": "statuspage"},
     ])
     outbreak_feeds: list = field(default_factory=lambda: [
         {"name": "OMS", "url": "https://www.who.int/rss-feeds/news-english.xml", "only_outbreaks": True},
@@ -140,6 +145,24 @@ class Config:
         {"name": "Cloudflare Blog", "url": "https://blog.cloudflare.com/tag/security/rss/",
          "kind": "research", "tags": ["cloudflare"]},
     ])
+    ai_feeds: list = field(default_factory=lambda: [
+        {"name": "OpenAI", "url": "https://openai.com/news/rss.xml",
+         "kind": "ai", "tags": ["openai", "lanzamiento"]},
+        {"name": "Google AI", "url": "https://blog.google/technology/ai/rss/",
+         "kind": "ai", "tags": ["google", "lanzamiento"]},
+        {"name": "Google DeepMind", "url": "https://deepmind.google/blog/rss.xml",
+         "kind": "ai", "tags": ["google", "deepmind", "investigacion"]},
+        {"name": "Mistral", "url": "https://mistral.ai/rss.xml",
+         "kind": "ai", "tags": ["mistral", "lanzamiento"]},
+        {"name": "Meta AI", "url": "https://engineering.fb.com/category/ai-research/feed/",
+         "kind": "ai", "tags": ["meta", "investigacion"]},
+        {"name": "Hugging Face", "url": "https://huggingface.co/blog/feed.xml",
+         "kind": "ai", "tags": ["huggingface", "investigacion"]},
+        {"name": "Estado de OpenAI", "url": "https://status.openai.com/history.atom",
+         "kind": "ai", "tags": ["openai", "incidente"]},
+        {"name": "Estado de Claude", "url": "https://status.claude.com/history.atom",
+         "kind": "ai", "tags": ["anthropic", "incidente"]},
+    ])
     detection_repos: list = field(default_factory=lambda: [
         {"name": "Sigma", "repo": "SigmaHQ/sigma", "path": "rules", "engine": "sigma"},
         {"name": "YARA signature-base", "repo": "Neo23x0/signature-base", "path": "yara", "engine": "yara"},
@@ -147,12 +170,169 @@ class Config:
     cert_domains: list = field(default_factory=list)
     malpkg_ecosystems: list = field(default_factory=lambda: ["npm", "PyPI"])
     sec_user_agent: str = "vulneral-detector/0.1 admin@localhost"
-    cyberwar_query: str = ('("cyber attack" OR cyberattack OR hackers OR "state-sponsored" OR ransomware) '
-                           '(Russia OR China OR Iran OR "North Korea" OR Ukraine OR Israel OR Taiwan) sourcelang:english')
-    regulation_query: str = ('(cybersecurity OR "cyber security" OR "data protection") (regulation OR directive OR '
-                             'legislation OR "new rules" OR fine OR NIS2 OR "SEC rules" OR sanctions) sourcelang:english')
+    topic_feeds: dict = field(default_factory=lambda: {
+            "ai-releases": [
+                {
+                    "name": "Ars Technica",
+                    "url": "https://arstechnica.com/ai/feed/"
+                },
+                {
+                    "name": "The Verge",
+                    "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"
+                },
+                {
+                    "name": "TechCrunch",
+                    "url": "https://techcrunch.com/category/artificial-intelligence/feed/"
+                },
+                {
+                    "name": "MIT Technology Review",
+                    "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed"
+                }
+            ],
+            "ai-incidents": [
+                {
+                    "name": "Ars Technica",
+                    "url": "https://arstechnica.com/ai/feed/"
+                },
+                {
+                    "name": "The Verge",
+                    "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"
+                },
+                {
+                    "name": "TechCrunch",
+                    "url": "https://techcrunch.com/category/artificial-intelligence/feed/"
+                },
+                {
+                    "name": "MIT Technology Review",
+                    "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed"
+                },
+                {
+                    "name": "The Register",
+                    "url": "https://www.theregister.com/headlines.atom"
+                }
+            ],
+            "ai-security": [
+                {
+                    "name": "Ars Technica",
+                    "url": "https://arstechnica.com/ai/feed/"
+                },
+                {
+                    "name": "The Verge",
+                    "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"
+                },
+                {
+                    "name": "TechCrunch",
+                    "url": "https://techcrunch.com/category/artificial-intelligence/feed/"
+                },
+                {
+                    "name": "MIT Technology Review",
+                    "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed"
+                },
+                {
+                    "name": "SecurityWeek",
+                    "url": "https://www.securityweek.com/feed/"
+                },
+                {
+                    "name": "The Record",
+                    "url": "https://therecord.media/feed"
+                }
+            ],
+            "ai-regulation": [
+                {
+                    "name": "Ars Technica",
+                    "url": "https://arstechnica.com/ai/feed/"
+                },
+                {
+                    "name": "The Verge",
+                    "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"
+                },
+                {
+                    "name": "TechCrunch",
+                    "url": "https://techcrunch.com/category/artificial-intelligence/feed/"
+                },
+                {
+                    "name": "MIT Technology Review",
+                    "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed"
+                },
+                {
+                    "name": "Comisión Europea",
+                    "url": "https://digital-strategy.ec.europa.eu/en/rss.xml"
+                }
+            ],
+            "supply-chain": [
+                {
+                    "name": "SecurityWeek",
+                    "url": "https://www.securityweek.com/feed/"
+                },
+                {
+                    "name": "BleepingComputer",
+                    "url": "https://www.bleepingcomputer.com/feed/"
+                },
+                {
+                    "name": "The Record",
+                    "url": "https://therecord.media/feed"
+                },
+                {
+                    "name": "The Register",
+                    "url": "https://www.theregister.com/headlines.atom"
+                }
+            ],
+            "software-failures": [
+                {
+                    "name": "The Register",
+                    "url": "https://www.theregister.com/headlines.atom"
+                },
+                {
+                    "name": "Ars Technica",
+                    "url": "https://feeds.arstechnica.com/arstechnica/technology-lab"
+                },
+                {
+                    "name": "IEEE Spectrum",
+                    "url": "https://spectrum.ieee.org/feeds/feed.rss"
+                }
+            ],
+            "cyberwar": [
+                {
+                    "name": "The Record",
+                    "url": "https://therecord.media/feed"
+                },
+                {
+                    "name": "CyberScoop",
+                    "url": "https://cyberscoop.com/feed/"
+                },
+                {
+                    "name": "SecurityWeek",
+                    "url": "https://www.securityweek.com/feed/"
+                }
+            ],
+            "product-recalls": [{"name": "CPSC (EE. UU.)", "url": "https://www.cpsc.gov/Newsroom/CPSC-RSS-Feed/Recalls-RSS"}, {"name": "Gobierno del Reino Unido", "url": "https://www.gov.uk/product-safety-alerts-reports-recalls.atom"}],
+            "infra-failures": [{"name": "New Civil Engineer", "url": "https://www.newcivilengineer.com/feed/"}, {"name": "Construction Dive", "url": "https://www.constructiondive.com/feeds/news/"}, {"name": "HSE (Reino Unido)", "url": "https://press.hse.gov.uk/feed/"}],
+            "infra-colombia": [{"name": "El Tiempo", "url": "https://www.eltiempo.com/rss/colombia.xml"}, {"name": "El Tiempo Bogotá", "url": "https://www.eltiempo.com/rss/bogota.xml"}, {"name": "Semana", "url": "https://www.semana.com/arc/outboundfeeds/rss/category/nacion/?outputType=xml"}, {"name": "El Colombiano", "url": "https://www.elcolombiano.com/rss/colombia.xml"}, {"name": "Vanguardia", "url": "https://www.vanguardia.com/arc/outboundfeeds/rss/?outputType=xml"}, {"name": "El País de Cali", "url": "https://www.elpais.com.co/arc/outboundfeeds/rss/?outputType=xml"}],
+            "postmortems": [{"name": "Cloudflare, informes de fallo", "url": "https://blog.cloudflare.com/tag/post-mortem/rss/"}, {"name": "Cloudflare, caídas de internet", "url": "https://blog.cloudflare.com/tag/outage/rss/"}],
+            "regulation": [
+                {
+                    "name": "The Record",
+                    "url": "https://therecord.media/feed"
+                },
+                {
+                    "name": "CyberScoop",
+                    "url": "https://cyberscoop.com/feed/"
+                },
+                {
+                    "name": "Comisión Europea",
+                    "url": "https://digital-strategy.ec.europa.eu/en/rss.xml"
+                },
+                {
+                    "name": "Comité Europeo de Protección de Datos",
+                    "url": "https://www.edpb.europa.eu/feed/news_en"
+                },
+                {
+                    "name": "FTC",
+                    "url": "https://www.ftc.gov/feeds/press-release.xml"
+                }
+            ]
+        })
     urls: dict = field(default_factory=lambda: {
-        "gnews": "https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en",
         "attack": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json",
         "atlas": "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/ATLAS.yaml",
         "ransom_groups": "https://api.ransomware.live/v2/groups",
@@ -173,7 +353,7 @@ class Config:
         "epss": "https://api.first.org/data/v1/epss",
         "coinbase": "https://api.coinbase.com/v2/exchange-rates?currency=USD",
         "yahoo_chart": "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1d&interval=1d",
-        "gdelt": "https://api.gdeltproject.org/api/v2/doc/doc",
+        "guardian": "https://content.guardianapis.com/search",
         "hibp": "https://haveibeenpwned.com/api/v3/breaches",
         "ransomware": "https://api.ransomware.live/v2/recentvictims",
         "usgs": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",

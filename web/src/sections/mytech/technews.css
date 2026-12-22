@@ -1,0 +1,7 @@
+.tn-wrap { padding-top: 14px; }
+.tn { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border: 1px solid var(--electric); border-radius: 999px; background: var(--panel-2); color: var(--text); text-decoration: none;
+  animation: tn-in 260ms cubic-bezier(0.23, 1, 0.32, 1) backwards; }
+.tn b { color: var(--accent); font-variant-numeric: tabular-nums; }
+@keyframes tn-in { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .tn { animation-name: tn-fade; } }
+@keyframes tn-fade { from { opacity: 0; } }

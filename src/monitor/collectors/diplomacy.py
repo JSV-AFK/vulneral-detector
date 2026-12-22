@@ -9,7 +9,6 @@ from .. import rules
 from ..config import Config
 from ..models import Event, norm_ts, now_iso, stable_id
 from ..store import Store
-from .base import gdelt_get
 from .feeds import newer_than, read_feed
 
 STOP = set("about after against their there which would could should these those where while being "
@@ -49,52 +48,6 @@ def corroborate(store: Store, cfg: Config, events: list[Event]) -> list[Event]:
     return stubs
 
 
-class GdeltCollector:
-    name = "gdelt"
-
-    def __init__(self, store: Store, cfg: Config) -> None:
-        self.store, self.cfg = store, cfg
-        self.interval = cfg.intervals.get(self.name, 900)
-
-    def _queries(self) -> list[tuple[str | None, str]]:
-        terms = "(" + " OR ".join(self.cfg.gdelt_terms) + ")"
-        out = [(None, f"{terms} sourcelang:english")]
-        for key in self.cfg.watch_countries:
-            out.append((key, f"{terms} {COUNTRY_TERM.get(key, key)} sourcelang:english"))
-        return out
-
-    async def fetch(self, client: httpx.AsyncClient) -> list[Event]:
-        found: dict[str, Event] = {}
-        errors = 0
-        queries = self._queries()
-        for i, (country, query) in enumerate(queries):
-            params = {"query": query, "mode": "artlist", "maxrecords": 50, "format": "json",
-                      "timespan": "30min", "sort": "datedesc"}
-            try:
-                body = (await gdelt_get(client, self.cfg.urls["gdelt"], self.cfg.gdelt_delay, params=params, timeout=45)).text.strip()
-                articles = [] if not body else __import__("json").loads(body).get("articles", [])
-            except Exception:
-                errors += 1
-                continue
-            for a in articles:
-                url = a.get("url")
-                if not url:
-                    continue
-                eid = stable_id("dip", url)
-                ev = found.get(eid) or Event(
-                    id=eid, kind="diplomacy", source="GDELT", title=(a.get("title") or "").strip(), url=url,
-                    published_at=norm_ts(a.get("seendate")), detected_at=now_iso(),
-                    tags=[a.get("domain", "")] if a.get("domain") else [],
-                    data={"domain": a.get("domain"), "country": [], "lang": a.get("language")})
-                if country and country not in ev.data["country"]:
-                    ev.data["country"].append(country)
-                found[eid] = ev
-        if errors == len(queries):
-            raise RuntimeError("GDELT no respondió a ninguna consulta")
-        events = list(found.values())
-        return events + corroborate(self.store, self.cfg, events)
-
-
 class DiplomacyRssCollector:
     name = "diplomacy-rss"
 
@@ -116,7 +69,7 @@ class DiplomacyRssCollector:
                 continue
             for it in items:
                 text = it["title"] + " " + it["summary"]
-                if not newer_than(it["published"], hours=48) or not (f.get("always") or self._relevant(text)):
+                if rules.is_noise(it["title"]) or not newer_than(it["published"], hours=48) or not (f.get("always") or self._relevant(text)):
                     continue
                 out.append(Event(
                     id=stable_id("dip", it["link"] or it["id"]), kind="diplomacy", source=f["name"],
@@ -127,3 +80,8 @@ class DiplomacyRssCollector:
         if errors and not out and len(errors) == len(self.feeds):
             raise RuntimeError("; ".join(errors))
         return out + corroborate(self.store, self.cfg, out)
+
+
+# Filtro de búsqueda para The Guardian.
+DIP_TERMS = ('(sanctions OR tariffs OR ambassador OR diplomatic OR summit OR "foreign minister" OR talks '
+             'OR military OR treaty)')

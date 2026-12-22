@@ -30,6 +30,7 @@ def serve() -> None:
     from .store import Store
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # registraría las URL con las claves
     cfg = load_config(os.environ.get("MONITOR_CONFIG", "config.json"))
     store = Store(os.environ.get("MONITOR_DB", "monitor.db"))
     bus = Bus()
@@ -40,7 +41,7 @@ def serve() -> None:
     host, port = os.environ.get("MONITOR_HOST", "0.0.0.0"), int(os.environ.get("MONITOR_PORT", "8765"))
     print(f"\n  Vulneral Detector\n  En este equipo:  http://localhost:{port}\n  En tu red local: http://{lan_ip()}:{port}"
           + ("\n  Protegido con token (agrega ?token=... al abrirlo)" if token else "") + "\n")
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    uvicorn.run(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=3)
 
 
 async def check() -> int:
@@ -52,7 +53,6 @@ async def check() -> int:
     from .store import Store
 
     cfg = load_config(os.environ.get("MONITOR_CONFIG", "config.json"))
-    cfg.gdelt_delay = max(cfg.gdelt_delay, 5.5)  # GDELT pide una petición cada 5 s
     store = Store(":memory:")
     store.set_state(CveOrgCollector.KEY, "2000-01-01T00:00:00.000Z")  # evita descargar 28 MB de historial
     bad = 0

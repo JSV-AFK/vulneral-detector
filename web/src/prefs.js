@@ -1,4 +1,5 @@
 // Preferencias de notificaciones. Se guardan en este navegador.
+import { isDirect, typesOf } from './mytech.js'
 import { SEV_ORDER } from './utils.js'
 
 export const GROUPS = [
@@ -14,6 +15,10 @@ export const GROUPS = [
     ['ioc', 'Indicadores (IOC)', 'Hashes, IP, URL y paquetes maliciosos nuevos'],
     ['detection', 'Reglas de detección', 'Sigma y YARA nuevas'],
     ['research', 'Investigación', 'Publicaciones y descubrimientos técnicos'],
+  ]],
+  ['IA e ingeniería', [
+    ['ai', 'Inteligencia artificial', 'Fallos, filtraciones y ataques a sistemas de IA'],
+    ['engineering', 'Fallos de software', 'Caídas y fallos de gran alcance'],
   ]],
   ['Mundo', [
     ['diplomacy', 'Diplomacia', 'Crisis y anuncios de los países vigilados'],
@@ -33,6 +38,7 @@ export const DEFAULTS = {
   categories: Object.fromEntries(CATEGORY_KEYS.map((k) => [k, !OFF_BY_DEFAULT.includes(k)])),
   countries: [],
   keywords: [],
+  mytech: { techs: [], see: ['vuln', 'parche', 'actualizacion', 'noticia'], notify: ['vuln', 'parche'], versions: {}, seen: '' },
   quiet: { enabled: false, from: '23:00', to: '07:00' },
 }
 
@@ -45,6 +51,7 @@ export function loadPrefs() {
       channels: { ...DEFAULTS.channels, ...(raw.channels || {}) },
       categories: { ...DEFAULTS.categories, ...(raw.categories || {}) },
       quiet: { ...DEFAULTS.quiet, ...(raw.quiet || {}) },
+      mytech: { ...DEFAULTS.mytech, ...(raw.mytech || {}) },
     }
   } catch { return DEFAULTS }
 }
@@ -65,7 +72,15 @@ export function inQuietHours(q, now = new Date()) {
   return a <= b ? m >= a && m < b : m >= a || m < b
 }
 
-export function shouldNotify(e, p) {
+export function shouldNotify(e, p, status = 'new') {
+  const mine = p.mytech
+  if (mine?.techs.length && isDirect(e, mine.techs)) {
+    // En una actualización solo interesa el parche o el cambio, no volver a anunciar la falla.
+    const types = typesOf(e).concat(status === 'updated' && e.kind === 'vuln' ? ['actualizacion'] : [])
+      .filter((t) => status !== 'updated' || t === 'parche' || t === 'actualizacion')
+    if (types.some((t) => mine.notify.includes(t))) return { why: 'tu tecnología' }
+  }
+  if (status === 'updated') return null
   const text = `${e.title} ${(e.tags || []).join(' ')}`.toLowerCase()
   if (p.keywords.some((k) => k && text.includes(k.toLowerCase()))) return { why: 'palabra clave' }
   if (!eventCategories(e).some((c) => p.categories[c])) return null

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-import time
-from typing import Protocol
+import json
+import logging
+from typing import Callable, Protocol
 
 import httpx
 
 from ..models import Event
+from ..store import Store
 
 HEADERS = {"User-Agent": "vulneral-detector/0.1 (+monitor local)", "Accept": "*/*"}
 
@@ -33,34 +35,32 @@ async def get_text(client: httpx.AsyncClient, url: str, **kw) -> str:
     return (await get(client, url, **kw)).text
 
 
-_gdelt_lock: asyncio.Lock | None = None
-_gdelt_last = 0.0
-_gdelt_blocked_until = 0.0
-GDELT_COOLDOWN = 600.0
+MAX_RETRY_QUEUE = 500
 
 
-async def gdelt_get(client: httpx.AsyncClient, url: str, spacing: float, **kw) -> httpx.Response:
-    """GET a GDELT con una sola petición a la vez y `spacing` segundos entre ellas, para todos los colectores.
-    Si responde 429, espera y reintenta una vez."""
-    global _gdelt_lock, _gdelt_last, _gdelt_blocked_until
-    if _gdelt_lock is None:
-        _gdelt_lock = asyncio.Lock()
-    async with _gdelt_lock:
-        if time.monotonic() < _gdelt_blocked_until:
-            raise RuntimeError("GDELT en pausa tras un 429, se reintenta más tarde")
-        for attempt in (0, 1):
-            wait = _gdelt_last + spacing - time.monotonic()
-            if wait > 0:
-                await asyncio.sleep(wait)
+async def fetch_records(client: httpx.AsyncClient, store: Store, key: str, urls: list[str], parse: Callable,
+                        retry_limit: int) -> list[Event]:
+    """Descarga un registro por URL. Los fallos pasajeros quedan en `key` y se reintentan en la siguiente
+    vuelta, así el cursor puede avanzar sin perderlos."""
+    queued = json.loads(store.get_state(key) or "[]")
+    retry, waiting = queued[:retry_limit], queued[retry_limit:]
+    sem = asyncio.Semaphore(8)
+    failed: list[str] = []
+
+    async def one(url: str):
+        async with sem:
             try:
-                return await get(client, url, **kw)
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code != 429:
-                    raise
-                if attempt:
-                    _gdelt_blocked_until = time.monotonic() + GDELT_COOLDOWN
-                    raise
-                await asyncio.sleep(max(spacing, 1.0) * 2)
-            finally:
-                _gdelt_last = time.monotonic()
-        raise RuntimeError("inalcanzable")
+                return parse(await get_json(client, url))
+            except httpx.HTTPStatusError as ex:
+                if ex.response.status_code not in (404, 410):  # esos no van a aparecer
+                    failed.append(url)
+            except httpx.TransportError:
+                failed.append(url)
+            except Exception as ex:  # registro ilegible: reintentar no lo arregla
+                logging.getLogger("monitor.collectors").warning("registro descartado %s: %s", url, ex)
+            return None
+
+    events = [e for e in await asyncio.gather(*(one(u) for u in dict.fromkeys(retry + urls))) if e]
+    # shortcut: cola de 500; si una caída larga la llena, se descartan los más antiguos.
+    store.set_state(key, json.dumps((waiting + failed)[-MAX_RETRY_QUEUE:]))
+    return events

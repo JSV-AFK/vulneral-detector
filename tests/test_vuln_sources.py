@@ -140,3 +140,38 @@ async def test_rss_all_feeds_failing_raises():
         assert False
     except RuntimeError:
         pass
+
+
+@respx.mock
+async def test_osv_retries_record_that_failed_to_download():
+    s = Store(":memory:")
+    respx.get(U["osv_index"]).respond(text="2999-01-01T00:00:00Z,PyPI/PYSEC-2026-1\n")
+    route = respx.get(U["osv_vuln"].format(id="PYSEC-2026-1")).respond(status_code=503)
+    c = OsvCollector(s, CFG)
+    assert await fetch(c) == []
+    route.respond(json=load("osv_vuln.json"))
+    assert [e.id for e in await fetch(c)] == ["CVE-2026-70001"]
+    assert await fetch(c) == []  # recuperado: sale de la cola
+
+
+@respx.mock
+async def test_osv_does_not_retry_record_that_does_not_exist():
+    s = Store(":memory:")
+    respx.get(U["osv_index"]).respond(text="2999-01-01T00:00:00Z,PyPI/PYSEC-2026-2\n")
+    route = respx.get(U["osv_vuln"].format(id="PYSEC-2026-2")).respond(status_code=404)
+    c = OsvCollector(s, CFG)
+    await fetch(c)
+    await fetch(c)
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_advisories_follows_pages_until_reaching_seen_ones():
+    s = Store(":memory:"); s.set_state(AdvisoriesCollector.KEY, "2026-12-01T00:00:00Z")
+    adv = lambda i, upd: {"ghsa_id": i, "updated_at": upd, "summary": i}  # noqa: E731
+    nxt = U["ghsa"] + "&after=abc"
+    second = respx.get(nxt).respond(json=[adv("GHSA-2", "2026-12-20T00:00:00Z"), adv("GHSA-old", "2026-11-01T00:00:00Z")],
+                                    headers={"Link": f'<{U["ghsa"]}&after=def>; rel="next"'})
+    respx.get(U["ghsa"]).respond(json=[adv("GHSA-1", "2026-12-21T00:00:00Z")], headers={"Link": f'<{nxt}>; rel="next"'})
+    ev = await fetch(AdvisoriesCollector(s, CFG))
+    assert [e.id for e in ev] == ["GHSA-1", "GHSA-2"] and second.call_count == 1

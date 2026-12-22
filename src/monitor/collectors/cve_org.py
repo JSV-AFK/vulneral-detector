@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-import asyncio
 import re
 from datetime import datetime, timedelta, timezone
 
 import httpx
 
 from ..config import Config
+from ..affected import from_cve
 from ..models import Event, norm_ts, now_iso, to_iso
 from ..store import Store
-from .base import get_json
+from .base import fetch_records, get_json
 
 NO_FIX = re.compile(r"\b(no (known )?(patch|fix)|not be (fixed|patched)|unpatched|won'?t (be )?fix|end[- ]of[- ]life|unsupported)\b", re.I)
 SKIP = {"n/a", "unspecified", "unknown", "-", ""}
@@ -66,7 +66,7 @@ def parse_cve_record(rec: dict) -> Event | None:
                     products.append(str(field).strip())
     status, fixed = _patch_info(cna, desc)
     data = {"cvss": _first_cvss(containers), "products": products, "patch_status": status,
-            "fixed_versions": fixed, "summary": desc[:400]}
+            "fixed_versions": fixed, "affected": from_cve(cna), "summary": desc[:400]}
     return Event(id=cve, kind="vuln", title=f"{cve}: {title_text}", source="CVE.org",
                  published_at=norm_ts(meta.get("datePublished")), detected_at=now_iso(),
                  url=f"https://www.cve.org/CVERecord?id={cve}", tags=tags, data=data)
@@ -101,16 +101,7 @@ class CveOrgCollector:
         delta = await get_json(client, self.cfg.urls["cve_delta"])
         entries = sorted(await self._entries(client, cursor, delta), key=lambda x: x.get("fetchTime", ""))
         budget = self.BACKFILL_RECORDS if cursor is None else self.cfg.max_records_per_cycle
-        sem = asyncio.Semaphore(8)
-
-        async def one(item: dict):
-            async with sem:
-                try:
-                    return parse_cve_record(await get_json(client, item["githubLink"]))
-                except Exception:
-                    return None
-
-        events: list[Event] = []
+        links: list[str] = []
         last_done = cursor
         processed_any = False
         for ent in entries:
@@ -118,9 +109,12 @@ class CveOrgCollector:
             if processed_any and len(items) > budget:
                 break
             budget -= len(items)
-            events.extend(e for e in await asyncio.gather(*(one(i) for i in items)) if e)
+            links.extend(i["githubLink"] for i in items if i.get("githubLink"))
             last_done = ent.get("fetchTime", last_done)
             processed_any = True
+        # La cola de reintentos se guarda antes que el cursor.
+        events = await fetch_records(client, self.store, "retry:cve.org", links, parse_cve_record,
+                                     self.cfg.max_records_per_cycle)
         if last_done and last_done != cursor:
             self.store.set_state(self.KEY, last_done)
         elif cursor is None:

@@ -16,11 +16,15 @@ from .bus import Bus
 from .collectors.markets import ranking
 from .config import Config
 from .models import KINDS, Event, now_iso
+from .mytech import mytech
+from .names import own_of
+from .relevant import relevant
+from .summary import summary
 from .store import Store
 
 
 def _sse(seq: int, status: str, e: Event) -> str:
-    payload = json.dumps({"status": status, "event": e.to_dict()}, ensure_ascii=False)
+    payload = json.dumps({"status": status, "event": {**e.to_dict(), "own_of": own_of(e)}}, ensure_ascii=False)
     return f"id: {seq}\nevent: event\ndata: {payload}\n\n"
 
 
@@ -68,6 +72,14 @@ def create_app(store: Store, bus: Bus, health: dict, cfg: Config, scheduler=None
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET"], allow_headers=["*"],
                        expose_headers=["*"])
 
+    @app.middleware("http")
+    async def revalidate_html(request: Request, call_next):
+        # sin esto el navegador sigue mostrando la página anterior después de compilar una nueva
+        response = await call_next(request)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers["cache-control"] = "no-cache"
+        return response
+
     if token:
         @app.middleware("http")
         async def auth(request: Request, call_next):
@@ -81,10 +93,37 @@ def create_app(store: Store, bus: Bus, health: dict, cfg: Config, scheduler=None
     @app.get("/api/events")
     def events(kind: str | None = None, severity: str | None = None, q: str | None = None,
                only_alerts: bool = False, patch_status: str | None = None, country: str | None = None,
-               tag: str | None = None,
+               tag: str | None = None, exploited: bool = False,
                limit: int = Query(200, le=500), before: int | None = None):
-        rows = store.list_events(kind, severity, q, only_alerts, patch_status, country, limit, before, tag)
+        rows = store.list_events(kind, severity, q, only_alerts, patch_status, country, limit, before, tag, exploited)
         return {"events": [e.to_dict() for e in rows], "next_before": rows[-1].rowid if len(rows) == limit else None}
+
+    @app.get("/api/relevant")
+    def most_relevant(area: str | None = None, state: str | None = None, limit: int = Query(60, le=500)):
+        return relevant(store, area, state, limit)
+
+    @app.get("/api/mytech")
+    def my_tech(terms: str = Query("", max_length=1500), types: str = "vuln,parche,actualizacion,noticia",
+                limit: int = Query(20, ge=1, le=500), since: str = Query("", max_length=30), scope: str = Query("", pattern="^(direct|related)?$")):
+        return mytech(store, terms.split(","), set(types.split(",")), limit, since, scope)
+
+    @app.get("/api/summary")
+    def day_summary():
+        return {"events": [e.to_dict() for e in summary(store)]}
+
+    @app.get("/api/cloud")
+    def cloud(days: int = Query(90, ge=1, le=90)):
+        since = _hours_ago(days * 24)
+        rows = [e for e in store.list_events(kind="infra", limit=1000) if e.data.get("reported_at", "") >= since]
+        rows.sort(key=lambda e: e.data["reported_at"], reverse=True)
+        providers = []
+        for f in cfg.status_feeds:
+            mine = [e for e in rows if e.source == f["name"]]
+            providers.append({"name": f["name"], "count": len(mine),
+                              "last": mine[0].data["reported_at"] if mine else "",
+                              "date_only": bool(mine and mine[0].data.get("date_only"))})
+        return {"days": days, "providers": providers, "incidents": [e.to_dict() for e in rows[:40]],
+                "reports": [[e.source, e.data["reported_at"]] for e in rows]}
 
     @app.get("/api/directory")
     def directory(kind: str | None = None, q: str | None = None, limit: int = Query(200, le=500)):
@@ -93,12 +132,11 @@ def create_app(store: Store, bus: Bus, health: dict, cfg: Config, scheduler=None
 
     @app.get("/api/stats")
     def stats():
-        tags = ("zero-day", "parche-urgente")
+        tags = ("zero-day", "parche-urgente", "cadena-suministro")
         return {"last_24h": store.counts_today(), "totals": store.totals(), "last_seq": store.last_seq(),
                 "tag_totals": {t: store.count_tag(t) for t in tags},
                 "tag_24h": {t: store.count_tag(t, 24) for t in tags},
-                "alerts_24h": len([e for e in store.list_events(only_alerts=True, limit=500)
-                                   if e.detected_at >= _hours_ago(24)]), "now": now_iso()}
+                "alerts_24h": store.count_alerts(24), "now": now_iso()}
 
     @app.get("/api/health")
     def get_health():
@@ -108,6 +146,10 @@ def create_app(store: Store, bus: Bus, health: dict, cfg: Config, scheduler=None
     @app.get("/api/markets")
     def markets():
         return {"prices": store.latest_prices(), "ranking": ranking(store)}
+
+    @app.get("/api/markets/history")
+    def market_history(hours: int = Query(168, ge=1, le=720)):
+        return {"history": store.price_history(hours)}
 
     @app.get("/api/markets/ranking")
     def market_ranking():

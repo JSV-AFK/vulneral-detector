@@ -8,9 +8,12 @@ export function useFetch(path, query, { kinds, every } = {}) {
   const [loading, setLoading] = useState(true)
   const key = JSON.stringify([path, query])
   const timer = useRef(null)
+  const seq = useRef(0)
 
   const load = useCallback(() => {
-    getJSON(path, query).then((d) => { setData(d); setError('') }).catch((e) => setError(e.message)).finally(() => setLoading(false))
+    const n = ++seq.current
+    const latest = () => n === seq.current
+    getJSON(path, query).then((d) => { if (latest()) { setData(d); setError('') } }).catch((e) => latest() && setError(e.message)).finally(() => latest() && setLoading(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 

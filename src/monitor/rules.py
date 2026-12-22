@@ -14,6 +14,21 @@ ZERODAY_RE = re.compile(r"zero[- ]?day|0[- ]day|día cero|dia cero|exploited (in
                         r"(a )?(patch|fix)", re.I)
 
 
+AI_BAD_RE = re.compile(r"outage|breach|leak|vulnerab|jailbr|exploit|hack|malware|prompt injection|zero[- ]?day"
+                       r"|stolen|exposed", re.I)
+BIG_OUTAGE_RE = re.compile(r"(major|global|massive|worldwide|nationwide) (\w+ )?(outage|failure|disruption)", re.I)
+
+# Deporte, espectáculo, animales y boletines: usan palabras de crisis ("invade", "bloqueo") sin serlo.
+NOISE_RE = re.compile(r"\b(?:football|soccer|cricket|rugby|tennis|olympics?|world cup|fifa|uefa|fútbol|futbol|goleada|"
+                      r"pitch invasion|invades? pitch|swarm of bees|box office|netflix|movie|celebrity|most[- ]read)\b", re.I)
+# Estudios y guías sobre fallos: nombran la caída, pero no ocurrió ninguna.
+STUDY_RE = re.compile(r"\b(?:diagnos\w*|predict\w*|prevent\w*|benchmark\w*|how to|guide to)\b", re.I)
+
+
+def is_noise(title: str) -> bool:
+    return bool(NOISE_RE.search(title))
+
+
 @lru_cache(maxsize=2048)
 def _word_re(word: str) -> re.Pattern:
     return re.compile(r"(?<![a-z0-9])" + re.escape(word.lower()) + r"(?![a-z0-9])")
@@ -145,6 +160,12 @@ def _apply_other(ev: Event, cfg: Config, w: dict) -> None:
         ev.tags = _union(ev.tags, [f"pais:{c}" for c in countries])
     if ev.kind in ("advisory", "cyberwar", "regulation", "research") and URGENT_RE.search(ev.title):
         ev.severity = max_sev(ev.severity, "high" if ev.kind in ("advisory", "cyberwar") else "medium")
+    if "paquete-malicioso" in ev.tags:
+        ev.tags = _union(ev.tags, ["cadena-suministro"])
+    # En IA e ingeniería solo los problemas alertan; lanzamientos e investigación quedan informativos.
+    if (ev.kind == "ai" and {"incidente", "seguridad-ia"} & set(ev.tags) and AI_BAD_RE.search(ev.title) and not STUDY_RE.search(ev.title)) \
+            or (ev.kind == "engineering" and BIG_OUTAGE_RE.search(ev.title) and not STUDY_RE.search(ev.title)):
+        ev.severity = max_sev(ev.severity, "high")
     ev.alert = ev.alert or (sev_rank(ev.severity) >= sev_rank("high") and ev.kind not in ("ioc", "detection", "research"))
     base = w.get(f"sev_{ev.severity}", w["sev_info"])
     ev.score = base + (w["country"] if countries else 0)

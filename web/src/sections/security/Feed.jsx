@@ -10,8 +10,8 @@ export default function Feed({ kind, tag, chips = [], empty, alertsToggle = true
   const [onlyAlerts, setOnlyAlerts] = useState(false)
   const [limit, setLimit] = useState(50)
   const c = chips[chip] || {}
-  const query = { kind, tag: c.tag || tag, country: c.country, q: q || c.q, only_alerts: onlyAlerts, limit }
-  const { data, error, loading } = useFetch('/api/events', query, { kinds: kinds || [kind] })
+  const query = { kind: c.kind || kind, tag: c.tag || tag, country: c.country, q: q || c.q, only_alerts: onlyAlerts, limit }
+  const { data, error, loading } = useFetch('/api/events', query, { kinds: kinds || [c.kind || kind] })
   const events = data?.events || []
   return (
     <div>

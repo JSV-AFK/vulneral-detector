@@ -5,12 +5,22 @@ export const KIND_LABEL = {
   infra: 'Caída de nube', disaster: 'Desastre', health: 'Salud',
   ioc: 'Indicador', advisory: 'Aviso oficial', detection: 'Regla', research: 'Investigación',
   regulation: 'Regulación', cyberwar: 'Guerra cibernética', cert: 'Certificado',
+  ai: 'Inteligencia artificial', engineering: 'Ingeniería',
 }
 export const PATCH_LABEL = {
   parche_disponible: 'Parche disponible', sin_parche: 'Sin parche conocido', desconocido: 'Estado desconocido',
 }
 export const COUNTRY_LABEL = {
   china: 'China', usa: 'Estados Unidos', espana: 'España', japon: 'Japón', colombia: 'Colombia', israel: 'Israel',
+}
+
+// Color según el estado: rojo sin parche o explotada, verde parchada, ámbar actualizada sin parche.
+export function tone(e) {
+  const d = e.data || {}
+  if (e.kind !== 'vuln') return e.severity === 'critical' || e.severity === 'high' ? 'red' : 'violet'
+  if (d.patch_status === 'parche_disponible') return 'green'
+  if (d.exploited || d.patch_status === 'sin_parche') return 'red'
+  return d.updates > 0 ? 'amber' : 'violet'
 }
 
 export function ago(iso) {

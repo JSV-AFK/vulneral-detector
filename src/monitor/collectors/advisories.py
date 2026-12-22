@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 
 import httpx
 
 from ..config import Config
+from ..affected import from_github
 from ..models import Event, norm_ts, now_iso, to_iso
 from ..store import Store
-from .base import get_json
+from .base import get
 
 
 def parse_advisory(a: dict) -> Event | None:
@@ -41,8 +43,11 @@ def parse_advisory(a: dict) -> Event | None:
         title=f"{eid}: {a.get('summary', '')}", published_at=norm_ts(a.get("published_at")),
         url=a.get("html_url", ""), tags=ecos + [p.lower() for p in pkgs],
         data={"cvss": cvss, "products": pkgs, "ecosystems": ecos, "ghsa_id": a.get("ghsa_id"),
-              "patch_status": "parche_disponible" if fixed else "desconocido", "fixed_versions": fixed,
+              "patch_status": "parche_disponible" if fixed else "desconocido", "fixed_versions": fixed, "affected": from_github(a),
               "summary": " ".join((a.get("description") or "").split())[:400]})
+
+
+MAX_PAGES = 10
 
 
 class AdvisoriesCollector:
@@ -57,9 +62,19 @@ class AdvisoriesCollector:
         headers = {"Accept": "application/vnd.github+json"}
         if os.environ.get("GITHUB_TOKEN"):
             headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
-        items = await get_json(client, self.cfg.urls["ghsa"], headers=headers)
         cursor = self.store.get_state(self.KEY) or to_iso(
             datetime.now(timezone.utc) - timedelta(hours=self.cfg.backfill_hours))
+        items, url = [], self.cfg.urls["ghsa"]
+        for _ in range(MAX_PAGES):  # vienen de más reciente a más antiguo
+            r = await get(client, url, headers=headers)
+            page = r.json()
+            items += page
+            url = r.links.get("next", {}).get("url")
+            if not url or not page or norm_ts(page[-1].get("updated_at")) <= cursor:
+                break
+        else:
+            # shortcut: tope de 1000 avisos por vuelta; subir MAX_PAGES si aparece este aviso.
+            logging.getLogger("monitor.collectors").warning("ghsa: más de %s páginas nuevas", MAX_PAGES)
         out, newest = [], cursor
         for a in items:
             upd = norm_ts(a.get("updated_at"))

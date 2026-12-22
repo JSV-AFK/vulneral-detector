@@ -7,7 +7,6 @@ import io
 import json
 import os
 import re
-from urllib.parse import quote_plus
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -15,7 +14,7 @@ import httpx
 from ..config import Config
 from ..models import Event, norm_ts, now_iso, stable_id, to_iso
 from ..store import Store
-from .base import gdelt_get, get, get_json, get_text
+from .base import get, get_json, get_text
 from .feeds import newer_than, read_feed
 
 ORIGIN_RE = [
@@ -281,10 +280,8 @@ class MalPackagesCollector:
 
 # ---------- avisos, investigación y regulación por RSS ----------
 class SecFeedCollector:
-    name = "sec-feeds"
-
-    def __init__(self, cfg: Config, feeds: list[dict] | None = None) -> None:
-        self.cfg = cfg
+    def __init__(self, cfg: Config, feeds: list[dict] | None = None, name: str = "sec-feeds") -> None:
+        self.cfg, self.name = cfg, name
         self.feeds = feeds if feeds is not None else cfg.sec_feeds
         self.interval = cfg.intervals.get(self.name, 900)
 
@@ -436,48 +433,39 @@ class CertWatchCollector:
         return out
 
 
-# ---------- guerra cibernética y regulación vía GDELT ----------
-class GdeltTopicCollector:
-    def __init__(self, name: str, kind: str, query: str, tags: list[str], cfg: Config, timespan: str = "6h") -> None:
-        self.name, self.kind, self.query, self.tags, self.cfg, self.timespan = name, kind, query, tags, cfg, timespan
-        self.interval = cfg.intervals.get(name, 1800)
-
-    async def fetch(self, client: httpx.AsyncClient) -> list[Event]:
-        params = {"query": self.query, "mode": "artlist", "maxrecords": 50, "format": "json",
-                  "timespan": self.timespan, "sort": "datedesc"}
-        body = (await gdelt_get(client, self.cfg.urls["gdelt"], self.cfg.gdelt_delay, params=params, timeout=45)).text.strip()
-        articles = [] if not body else json.loads(body).get("articles", [])
-        out = []
-        for a in articles:
-            if not a.get("url"):
-                continue
-            out.append(Event(
-                id=stable_id(self.kind, a["url"]), kind=self.kind, source=a.get("domain") or "GDELT",
-                title=(a.get("title") or "").strip(), url=a["url"], published_at=norm_ts(a.get("seendate")),
-                detected_at=now_iso(), tags=list(self.tags), data={"domain": a.get("domain"), "country": []}))
-        return out
-
-
+# ---------- guerra cibernética y regulación ----------
 class NewsTopicCollector:
-    """Noticias por tema desde la búsqueda RSS de Google News. Sustituye a GDELT, que limita las peticiones."""
+    """Noticias por tema desde feeds directos de medios, filtradas por título y comienzo del resumen."""
 
-    def __init__(self, name: str, kind: str, query: str, tags: list[str], cfg: Config, window: str = "1d") -> None:
-        self.name, self.kind, self.tags, self.cfg = name, kind, tags, cfg
-        self.query = re.sub(r"\s*sourcelang:\w+", "", query).strip() + f" when:{window}"
+    def __init__(self, name: str, kind: str, pattern: str, tags: list[str], cfg: Config) -> None:
+        self.name, self.kind, self.tags = name, kind, tags
+        self.pattern = re.compile(pattern, re.IGNORECASE)
+        self.feeds = cfg.topic_feeds.get(name, [])
+        self.days = 90 if name == "postmortems" else 7  # los informes de fallo salen pocas veces al año
         self.interval = cfg.intervals.get(name, 1800)
 
+    def _matches(self, it: dict) -> bool:
+        # Con una sola condición el resumen mete ruido: se exige en el título.
+        text = it["title"]
+        if self.pattern.pattern.count("(?=") > 1:
+            text = " ".join(f"{text} {it['summary'][:300]}".split())
+        return bool(self.pattern.search(text))
+
     async def fetch(self, client: httpx.AsyncClient) -> list[Event]:
-        url = self.cfg.urls["gnews"].format(q=quote_plus(self.query))
-        out = []
-        for it in await read_feed(client, url):
-            src = (it["raw"].get("source") or {}).get("title") or "Google News"
-            title = it["title"]
-            if title.endswith(f" - {src}"):
-                title = title[: -len(src) - 3]
-            if not title or not it["link"]:
+        out, errors = [], []
+        for f in self.feeds:
+            try:
+                items = await read_feed(client, f["url"])
+            except Exception as ex:
+                errors.append(f"{f['name']}: {ex}")
                 continue
-            out.append(Event(
-                id=stable_id(self.kind, it["link"]), kind=self.kind, source=src, title=title, url=it["link"],
-                published_at=it["published"], detected_at=now_iso(), tags=list(self.tags),
-                data={"domain": src, "country": []}))
+            for it in items:
+                if not it["link"] or not newer_than(it["published"], days=self.days) or not self._matches(it):
+                    continue
+                out.append(Event(
+                    id=stable_id(self.kind, it["link"]), kind=self.kind, source=f["name"], title=it["title"],
+                    url=it["link"], published_at=it["published"], detected_at=now_iso(), tags=list(self.tags),
+                    data={"domain": f["name"], "country": []}))
+        if errors and len(errors) == len(self.feeds):
+            raise RuntimeError("; ".join(errors))
         return out

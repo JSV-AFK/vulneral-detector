@@ -131,3 +131,15 @@ async def test_budget_stops_before_a_big_entry_and_keeps_cursor_behind():
         ev = await CveOrgCollector(s, cfg).fetch(client)
     assert [e.id for e in ev] == ["CVE-2026-90001"]
     assert s.get_state(CveOrgCollector.KEY) == "2026-12-21T18:20:00.000Z"
+
+
+@respx.mock
+async def test_failed_record_download_is_retried_on_next_cycle():
+    s = Store(":memory:")
+    s.set_state(CveOrgCollector.KEY, "2026-12-21T18:45:00.000Z")
+    respx.get(DELTA).respond(json=delta("2026-12-21T18:49:15.980Z", new=["CVE-2026-90001"]))
+    route = respx.get(RAW.format("CVE-2026-90001")).respond(status_code=503)
+    assert await run(s) == []
+    route.respond(json=load("cve_php.json"))
+    assert [e.id for e in await run(s)] == ["CVE-2026-90001"]  # el delta ya no lo trae: sale de la cola
+    assert await run(s) == []

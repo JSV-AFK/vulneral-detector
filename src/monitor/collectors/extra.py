@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import html
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -10,7 +11,30 @@ import httpx
 from ..config import Config
 from ..models import Event, norm_ts, now_iso, stable_id, to_iso
 from ..store import Store
-from .base import get_json
+from .base import get_json, get_text
+
+CLOUD_DAYS = 90  # AWS y Google publican pocos incidentes: con 30 días salían en cero
+IMPACT = {"critical": "high", "major": "high", "SERVICE_OUTAGE": "high",
+          "minor": "medium", "SERVICE_DISRUPTION": "medium"}
+
+
+def parse_incidents(body, f: dict) -> list[Event]:
+    """Incidentes de la API de estado (Statuspage o Google Cloud), con su hora de reporte."""
+    google = f["format"] == "google"
+    out = []
+    for i in body if google else body.get("incidents", []):
+        start = norm_ts(i.get("begin") if google else i.get("started_at") or i.get("created_at"))
+        if not start or not newer_than(start, days=CLOUD_DAYS):
+            continue
+        end = norm_ts(i.get("end") if google else i.get("resolved_at"))
+        name = " ".join(str(i.get("external_desc" if google else "name") or "").split())[:200]
+        url = f"https://status.cloud.google.com/{i.get('uri', '')}" if google else i.get("shortlink", "")
+        out.append(Event(
+            id=stable_id("cloud", f"{f['name']}|{i['id']}"), kind="infra", source=f["name"],
+            severity=IMPACT.get(i.get("status_impact" if google else "impact"), "low"), title=f"{f['name']}: {name}",
+            published_at=start, detected_at=now_iso(), url=url, tags=[f["name"].lower(), "caida-nube"],
+            data={"status": "resuelto" if end else "activo", "reported_at": start, "resolved_at": end}))
+    return out
 from .feeds import newer_than, read_feed
 
 TAG_RE = re.compile(r"<[^>]+>")
@@ -51,6 +75,10 @@ class HibpCollector:
         return out
 
 
+# Víctimas de relleno ("Company #405") que algunos grupos publican sin decir a quién atacaron.
+PLACEHOLDER_VICTIM = re.compile(r"company\s*#\s*\d+", re.I)
+
+
 class RansomwareCollector:
     name = "ransomware"
 
@@ -65,7 +93,7 @@ class RansomwareCollector:
             victim = v.get("victim") or v.get("post_title") or ""
             group = v.get("group") or v.get("group_name") or "desconocido"
             when = norm_ts(v.get("discovered") or v.get("published") or v.get("attackdate"))
-            if not victim or (when and not newer_than(when, hours=self.cfg.backfill_hours)):
+            if not victim or PLACEHOLDER_VICTIM.fullmatch(victim.strip()) or (when and not newer_than(when, hours=self.cfg.backfill_hours)):
                 continue
             activity = str(v.get("activity") or "").lower()
             high = any(s in activity for s in CRITICAL_SECTORS)
@@ -85,8 +113,56 @@ HIGH_WORDS = re.compile(r"\b(outage|major|unavailable|disruption|down|degradatio
 MED_WORDS = re.compile(r"\b(degraded|elevated|increased|delay|issue|investigating|errors?)\b", re.I)
 
 
+def _cloud_event(f: dict, key: str, name: str, url: str, start: str, end: str, resolved: bool, **extra) -> Event:
+    name = " ".join(name.split())[:200]
+    severity = "high" if HIGH_WORDS.search(name) else "medium" if MED_WORDS.search(name) else "low"
+    return Event(id=stable_id("cloud", f"{f['name']}|{key}"), kind="infra", source=f["name"],
+                 severity="medium" if resolved and severity == "high" else severity, title=f"{f['name']}: {name}",
+                 published_at=start, detected_at=now_iso(), url=url, tags=[f["name"].lower(), "caida-nube"],
+                 data={"status": "resuelto" if resolved else "activo", "reported_at": start, "resolved_at": end, **extra})
+
+
+def parse_aws(body: dict, f: dict) -> list[Event]:
+    """Historial público de AWS Health: {servicio: [incidentes]} con horas en segundos."""
+    out = []
+    for i in (i for items in body.values() for i in items):
+        start = norm_ts(int(i.get("date") or 0) or None)
+        if not start or not newer_than(start, days=CLOUD_DAYS):
+            continue
+        summary = str(i.get("summary", ""))
+        resolved = summary.upper().startswith("[RESOLVED]")
+        stamps = [int(x["timestamp"]) for x in i.get("event_log", []) if x.get("timestamp")]
+        out.append(_cloud_event(f, i["arn"], re.sub(r"^\[RESOLVED\]\s*", "", summary, flags=re.I),
+                                "https://health.aws.amazon.com/health/status", start,
+                                norm_ts(max(stamps)) if resolved and stamps else "", resolved))
+    return out
+
+
+# shortcut: la página de historial de Azure no tiene API; si cambia el HTML, la fuente saldrá en rojo.
+AZURE_RE = re.compile(r'data-target="#incident-history-collapse-([\w-]+)".*?<span class="hide-text">\s*(\d\d/\d\d/\d{4})\s*</span>'
+                      r'.*?incident-history-title">\s*(.*?)\s*</div>', re.S)
+
+
+def parse_azure(page: str, f: dict) -> list[Event]:
+    """Página de historial de Azure: solo publica el día de cada incidente."""
+    found = AZURE_RE.findall(page)
+    if not found and "history-results-container" not in page and "incident-history" not in page:
+        raise ValueError("no se reconoce la página de historial de Azure")
+    out = []
+    for key, day, title in found:
+        month, dom, year = day.split("/")
+        start = norm_ts(f"{year}-{month}-{dom}T12:00:00Z")  # mediodía: así no cambia de día según la zona horaria
+        if not newer_than(start, days=CLOUD_DAYS):
+            continue
+        title = html.unescape(TAG_RE.sub("", title)).strip()
+        clean = re.sub(r"^(?:Mitigated|Resolved)\s*[-–:]\s*", "", title, flags=re.I)
+        out.append(_cloud_event(f, key, clean, "https://azure.status.microsoft/en-us/status/history/", start, "",
+                                clean != title, date_only=True))
+    return out
+
+
 class StatusFeedCollector:
-    name = "status"
+    name = "cloud-status"
 
     def __init__(self, cfg: Config, feeds: list[dict] | None = None) -> None:
         self.cfg = cfg
@@ -97,12 +173,21 @@ class StatusFeedCollector:
         out, errors = [], []
         for f in self.feeds:
             try:
+                if f.get("format") == "aws":
+                    out += parse_aws(await get_json(client, f["url"]), f)
+                    continue
+                if f.get("format") == "azure":
+                    out += parse_azure(await get_text(client, f["url"]), f)
+                    continue
+                if f.get("format"):
+                    out += parse_incidents(await get_json(client, f["url"]), f)
+                    continue
                 items = await read_feed(client, f["url"])
             except Exception as ex:
                 errors.append(f"{f['name']}: {ex}")
                 continue
             for it in items:
-                if not newer_than(it["published"], hours=24):
+                if not newer_than(it["published"], days=CLOUD_DAYS):
                     continue
                 text = it["title"] + " " + it["summary"]
                 resolved = bool(re.search(r"\bresolved\b", text, re.I))
@@ -114,7 +199,8 @@ class StatusFeedCollector:
                     source=f["name"], severity=sev, title=f"{f['name']}: {it['title']}",
                     published_at=it["published"], detected_at=now_iso(), url=it["link"],
                     tags=[f["name"].lower(), "caida-nube"],
-                    data={"status": "resuelto" if resolved else "activo", "summary": it["summary"]}))
+                    data={"status": "resuelto" if resolved else "activo", "summary": it["summary"],
+                          "reported_at": it["published"], "resolved_at": ""}))
         if errors and len(errors) == len(self.feeds):
             raise RuntimeError("; ".join(errors))
         return out

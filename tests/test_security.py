@@ -5,10 +5,11 @@ import respx
 from fastapi.testclient import TestClient
 
 from monitor import rules
+from monitor.registry import NEWS_TOPICS
 from monitor.app import create_app
 from monitor.bus import Bus
 from monitor.collectors.security import (AbuseChCollector, AtlasCollector, AttackCollector, CertWatchCollector,
-                                         DetectionCollector, GdeltTopicCollector, NewsTopicCollector, MalPackagesCollector,
+                                         DetectionCollector, NewsTopicCollector, MalPackagesCollector,
                                          SecEdgarCollector, SecFeedCollector, parse_attack, parse_bazaar,
                                          parse_feodo, parse_urlhaus)
 from monitor.config import Config
@@ -19,7 +20,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from test_extra import rss
 
 CFG = Config()
-CFG.gdelt_delay = 0
 U = CFG.urls
 
 
@@ -174,14 +174,6 @@ async def test_cert_watch_flags_new_issuer_after_baseline():
     assert rules.apply(next(e for e in ev if e.id == "cert:3"), cfg).alert is True
 
 
-@respx.mock
-async def test_gdelt_topic_sets_kind():
-    respx.get(U["gdelt"]).respond(json={"articles": [{"url": "https://n.test/1", "title": "Hackers hit grid",
-                                                      "domain": "n.test", "seendate": "20261221T101500Z"}]})
-    (e,) = await fetch(GdeltTopicCollector("cyberwar", "cyberwar", "q", ["guerra-cibernetica"], CFG))
-    assert e.kind == "cyberwar" and e.published_at.startswith("2026-12-21")
-
-
 def test_vuln_tags_zero_day_and_urgent_patch():
     z = rules.apply(Event(id="CVE-1", kind="vuln", title="CVE-1 zero-day exploited in Chrome", source="x",
                           data={"cvss": 8.8}), CFG)
@@ -203,12 +195,18 @@ def test_ioc_export_plain_text():
 
 
 @respx.mock
-async def test_news_topic_reads_google_news_rss():
-    xml = ("<?xml version='1.0'?><rss version='2.0'><channel><item><title>Hackers hit grid - Reuters</title>"
-           "<link>https://news.google.com/rss/articles/abc</link><guid>abc</guid>"
-           "<pubDate>Sun, 21 Dec 2026 10:15:00 GMT</pubDate><source url='https://reuters.com'>Reuters</source>"
-           "</item></channel></rss>")
-    route = respx.get(url__regex=r"https://news\.google\.com/rss/search.*").respond(text=xml)
-    (e,) = await fetch(NewsTopicCollector("cyberwar", "cyberwar", "hackers sourcelang:english", ["guerra-cibernetica"], CFG))
-    assert e.kind == "cyberwar" and e.title == "Hackers hit grid" and e.source == "Reuters"
-    assert "sourcelang" not in str(route.calls.last.request.url) and "when%3A1d" in str(route.calls.last.request.url)
+async def test_topic_reads_direct_feeds_and_filters_by_title():
+    cfg = Config()
+    cfg.topic_feeds = {"cyberwar": [{"name": "The Record", "url": "https://r.test/feed"}]}
+    xml = ("<rss><channel><item><title>Hackers from Iran hit water utility</title><link>https://r.test/1</link></item>"
+           "<item><title>Quarterly results announced</title><link>https://r.test/2</link></item></channel></rss>")
+    respx.get("https://r.test/feed").respond(text=xml)
+    pattern = dict((n, p) for n, _, p, _ in NEWS_TOPICS)["cyberwar"]
+    (e,) = await fetch(NewsTopicCollector("cyberwar", "cyberwar", pattern, ["guerra-cibernetica"], cfg))
+    assert (e.kind, e.source, e.url) == ("cyberwar", "The Record", "https://r.test/1")
+
+
+def test_no_source_uses_google_news():
+    cfg = Config()
+    assert "news.google.com" not in str(cfg.urls) + str(cfg.topic_feeds) + str(cfg.diplomacy_feeds)
+    assert all(cfg.topic_feeds.get(n) for n, _, _, _ in NEWS_TOPICS)

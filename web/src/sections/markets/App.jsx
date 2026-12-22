@@ -1,10 +1,14 @@
 import EventCard from '../../components/EventCard.jsx'
 import { useFetch, useTick } from '../../hooks.js'
+import Chart from './Chart.jsx'
 import './style.css'
 
 const NAME = { USD: 'Dólar', EUR: 'Euro', JPY: 'Yen', COP: 'Peso colombiano', BTC: 'Bitcoin' }
 const fmtPct = (v) => (v === null || v === undefined ? 'sin datos' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`)
 const fmtPrice = (c, p) => (p == null ? '' : c === 'BTC' ? `US$ ${Math.round(p).toLocaleString('es-CO')}` : c === 'EUR' ? `US$ ${p.toFixed(4)} por euro` : c === 'JPY' ? `¥ ${p.toFixed(2)} por US$` : c === 'COP' ? `$ ${Math.round(p).toLocaleString('es-CO')} por US$` : '')
+
+// moneda, símbolo, si subir es bueno
+const SERIES = [['EUR', 'EURUSD', true], ['JPY', 'USDJPY', false], ['COP', 'USDCOP', false], ['BTC', 'BTCUSD', true]]
 
 function Bar({ v }) {
   if (v === null || v === undefined) return <div className="mk-bar" />
@@ -16,6 +20,7 @@ export default function Markets() {
   useTick()
   const m = useFetch('/api/markets', {}, { every: 60000 })
   const drops = useFetch('/api/events', { kind: 'market', limit: 20 }, { kinds: ['market'] })
+  const history = useFetch('/api/markets/history', {}, { every: 60000 })
   const rows = m.data?.ranking || []
   return (
     <section className="mk-root section" id="mercados">
@@ -28,6 +33,15 @@ export default function Markets() {
           </div>
         </div>
         {m.error && <div className="panel error">{m.error}</div>}
+        <div className="mk-grid">
+          {SERIES.map(([c, sym, goodUp]) => (
+            <div key={c} className="panel mk-card">
+              <h3>{NAME[c]} <small>{sym.slice(0, 3)}/{sym.slice(3)}</small></h3>
+              <Chart label={NAME[c]} goodUp={goodUp} points={history.data?.history?.[sym]} format={(v) => fmtPrice(c, v)} />
+            </div>
+          ))}
+        </div>
+        <p className="mk-note">Últimos 7 días guardados. Verde: la moneda se fortalece; rojo: se debilita. El dólar se compara en la tabla contra el euro y el yen.</p>
         <div className="panel mk-table" role="table" aria-label="Ranking de caídas">
           <div className="mk-row head" role="row"><span>Moneda</span><span>24 horas</span><span>7 días</span><span className="mk-price">Precio</span></div>
           {rows.map((r) => (
