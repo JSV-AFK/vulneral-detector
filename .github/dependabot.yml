@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /pagina-web/web
+    schedule: { interval: weekly }
+    groups:
+      menores: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /pagina-web
+    schedule: { interval: weekly }
+    groups:
+      menores: { update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directory: /pagina-web
+    schedule: { interval: monthly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }

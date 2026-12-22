@@ -1,0 +1,47 @@
+name: Pruebas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 13 * * 1"  # lunes: detecta lo que se rompe sin que cambie el código
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web (servidor e interfaz)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt
+        working-directory: pagina-web
+      - run: python -m pytest -q
+        working-directory: pagina-web
+      - run: npm ci && npm test && npm run build && npm audit --audit-level=high
+        working-directory: pagina-web/web
+
+  terminal:
+    name: Terminal (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install pytest
+      - run: python -m pytest -q
+        working-directory: terminal

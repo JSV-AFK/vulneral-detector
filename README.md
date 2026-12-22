@@ -149,6 +149,12 @@ PYTHONPATH=src python -m monitor serve     # http://localhost:8765
 
 La interfaz ya viene compilada. La primera vez las fuentes tardan unos minutos en llenar el panel. Las noticias de The Guardian necesitan una clave gratuita ([detalles](pagina-web/README.md#fuente-con-clave)).
 
+## Pruebas automáticas
+
+[![Pruebas](https://github.com/JSV-AFK/vulneral-detector/actions/workflows/pruebas.yml/badge.svg)](https://github.com/JSV-AFK/vulneral-detector/actions/workflows/pruebas.yml)
+
+GitHub ejecuta las pruebas en cada cambio y cada lunes, la terminal en Linux, Windows y macOS. Dependabot avisa de dependencias con fallas o desactualizadas.
+
 ## Estado y límites
 
 El proyecto está **en desarrollo**.
