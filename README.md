@@ -23,7 +23,7 @@ Son independientes: puedes usar una sin la otra.
 
 | | [Página web](pagina-web/) | [Terminal](terminal/) |
 |---|---|---|
-| Para qué | Seguir en vivo vulnerabilidades, incidentes, IA, ingeniería, nube, diplomacia y mercados | Saber si lo que tienes instalado es vulnerable y a qué versión subir |
+| Para qué | Seguir en vivo vulnerabilidades, incidentes, IA, ingeniería, nube, diplomacia y mercados | Saber si lo que tienes instalado es vulnerable y a qué versión subir o bajar|
 | Necesita | Python, sus dependencias y un navegador | Solo Python 3.9 o superior |
 | Guía completa | [pagina-web/README.md](pagina-web/README.md) | [terminal/README.md](terminal/README.md) |
 
