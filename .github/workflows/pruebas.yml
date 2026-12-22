@@ -37,6 +37,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.9", "3.13"]
+        exclude:  # el Ubuntu actual de GitHub ya no trae 3.9; queda cubierto en Windows y macOS
+          - { os: ubuntu-latest, python: "3.9" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
