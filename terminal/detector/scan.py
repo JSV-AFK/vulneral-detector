@@ -20,14 +20,17 @@ from pathlib import Path
 # Cómo llama cada fuente a estos productos en la base de la página web.
 NAMES = {"php": {"php"}, "python": {"python", "cpython"}, "nodejs": {"node", "node.js", "nodejs"},
          "nginx": {"nginx", "nginx open source", "nginx plus"}, "apache": {"apache", "http server", "apache http server", "apache2", "httpd"},
-         "openssl": {"openssl"}, "git": {"git"},
-         "docker": {"docker", "docker engine", "docker.io", "github.com/docker/docker", "github.com/moby/moby", "github.com/moby/moby/v2"}}
+         "openssl": {"openssl"}, "git": {"git"}, "java": {"oracle java se"}, "dotnet": {".net"}, "npm": {"npm"}, "pip": {"pip"},
+         "kubectl": {"kubernetes", "kubectl"}, "awscli": {"aws cli"}, "vscode": {"visual studio code"},
+         "docker": {"docker", "docker engine", "docker.io", "github.com/docker/docker", "github.com/moby/moby", "github.com/moby/moby/v2", "moby"}}
 AGENT = {"User-Agent": "vulneral-detector"}
 NVD = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 KEV = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 OSV = "https://api.osv.dev/v1/query"
 OFFICIAL_HOSTS = {"www.php.net", "windows.php.net", "downloads.php.net", "nodejs.org", "www.python.org", "nginx.org",
                   "downloads.apache.org", "github.com", "mirrors.edge.kernel.org", "download.docker.com"}
+# En estos la «rama» es solo el número mayor.
+MAJOR_BRANCH = ("nodejs", "docker", "java", "npm", "pip", "awscli", "vscode")
 
 # nombre, comandos para preguntar la versión, cómo leerla, identificadores en NVD y página oficial
 TOOLS = {
@@ -40,6 +43,14 @@ TOOLS = {
     "git": ("Git", [["git", "--version"]], r"git version (\d+\.\d+\.\d+)", ["git-scm:git", "git:git"], "https://git-scm.com/downloads"),
     "docker": ("Docker Engine", [["docker", "version", "--format", "{{.Server.Version}}"], ["docker", "--version"]],
                r"(?:^|Docker version )(\d+\.\d+\.\d+)", ["mobyproject:moby", "docker:engine", "docker:docker"], "https://docs.docker.com/engine/release-notes/"),
+    # Java 8 y anteriores numeran «1.8.0_x», que las fuentes no usan: no se revisan.
+    "java": ("Java (JDK)", [["java", "-version"]], r'version "((?:\d\d|[2-9])(?:\.\d+){0,3})', ["oracle:openjdk", "oracle:jdk", "oracle:jre"], "https://adoptium.net/temurin/releases/"),
+    "dotnet": (".NET", [["dotnet", "--list-runtimes"]], r"Microsoft\.NETCore\.App (\d+\.\d+\.\d+)", ["microsoft:.net"], "https://dotnet.microsoft.com/download"),
+    "npm": ("npm", [["npm", "--version"]], r"^(\d+\.\d+\.\d+)$", ["npmjs:npm"], "https://docs.npmjs.com/downloading-and-installing-node-js-and-npm"),
+    "pip": ("pip", [["pip3", "--version"], ["pip", "--version"]], r"^pip (\d+(?:\.\d+){1,2})", ["pypa:pip"], "https://pip.pypa.io/en/stable/installation/"),
+    "kubectl": ("kubectl", [["kubectl", "version", "--client", "-o", "json"]], r'"gitVersion":\s*"v(\d+\.\d+\.\d+)', ["kubernetes:kubernetes"], "https://kubernetes.io/releases/download/"),
+    "awscli": ("AWS CLI", [["aws", "--version"]], r"aws-cli/(\d+\.\d+\.\d+)", ["amazon:aws_command_line_interface"], "https://aws.amazon.com/cli/"),
+    "vscode": ("VS Code", [["code", "--version"]], r"^(\d+\.\d+\.\d+)$", ["microsoft:visual_studio_code"], "https://code.visualstudio.com/Download"),
 }
 
 
@@ -77,9 +88,22 @@ def run(cmd: list[str]) -> str:
     return (r.stdout + r.stderr).strip() if r.returncode == 0 else ""
 
 
+def parse_versions(tool: str, output: str) -> list[str]:
+    found = re.findall(TOOLS[tool][2], output, re.M)
+    if tool != "dotnet":  # .NET convive en varias ramas; del resto manda la primera
+        return found[:1]
+    newest = {vkey(v)[:2]: v for v in sorted(found, key=vkey)}
+    return list(newest.values())
+
+
 def parse_version(tool: str, output: str) -> str | None:
-    m = re.search(TOOLS[tool][2], output, re.M)
-    return m[1] if m else None
+    found = parse_versions(tool, output)
+    return found[0] if found else None
+
+
+def only_relevant(tool: str, findings: list[dict]) -> list[dict]:
+    """kubectl comparte identificador con todo Kubernetes: solo cuentan las fallas que lo nombran."""
+    return [f for f in findings if "kubectl" in f["detail"].lower()] if tool == "kubectl" else findings
 
 
 def installed_from(source: str, listing: str) -> list[str]:
@@ -116,9 +140,9 @@ def detect() -> list[dict]:
             # Windows busca primero en la carpeta actual: un ejecutable plantado ahí no se ejecuta.
             if not path or os.path.dirname(os.path.abspath(path)) == os.getcwd():
                 continue
-            version = parse_version(tool, run([path, *cmd[1:]]))
-            if version:
-                found.append({"tool": tool, "version": version, "path": path, **origin(path)})
+            versions = parse_versions(tool, run([path, *cmd[1:]]))
+            if versions:
+                found += [{"tool": tool, "version": v, "path": path, **origin(path)} for v in versions]
                 break
     return found
 
@@ -172,6 +196,36 @@ def nvd_records(cpes: list[str], version: str) -> list[dict]:
             if start >= page.get("totalResults", 0) or not page.get("resultsPerPage"):
                 break
     return out
+
+
+# Quién publica las fallas de cada proyecto. NVD tarda en analizarlas, pero entrega lo que declara el publicador.
+PUBLISHERS = {"php": "security@php.net", "python": "cna@python.org", "nodejs": "ce714d77-add3-4f53-aff5-83d477b104bb",
+              "nginx": "f5sirt@f5.com", "apache": "security@apache.org", "openssl": "openssl-security@openssl.org",
+              "git": "security-advisories@github.com", "docker": "security-advisories@github.com", "java": "secalert_us@oracle.com",
+              "dotnet": "secure@microsoft.com", "vscode": "secure@microsoft.com", "npm": "security-advisories@github.com",
+              "pip": "cna@python.org", "kubectl": "jordan@liggitt.net", "awscli": "ff89ba41-3aa1-4d27-914a-91399e9639e5"}
+_published: dict[str, list[dict]] = {}
+
+
+def recent_records(tool: str) -> list[dict]:
+    """Lo publicado en los últimos 120 días (el máximo que admite una consulta de NVD)."""
+    global _last_nvd
+    source = PUBLISHERS[tool]
+    if source not in _published:
+        key, out, start = os.environ.get("NVD_API_KEY"), [], 0
+        now = time.time()
+        stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
+        while True:
+            time.sleep(max(0.0, (0.8 if key else 6.5) - (time.time() - _last_nvd)))
+            query = urllib.parse.urlencode({"sourceIdentifier": source, "pubStartDate": stamp(now - 119 * 86400), "pubEndDate": stamp(now), "startIndex": start})
+            page = get_json(f"{NVD}?{query}&noRejected", headers={"apiKey": key} if key else None)
+            _last_nvd = time.time()
+            out += page.get("vulnerabilities", [])
+            start += page.get("resultsPerPage", 0)
+            if start >= page.get("totalResults", 0) or not page.get("resultsPerPage"):
+                break
+        _published[source] = out
+    return _published[source]
 
 
 def distro_records(source: str, full: str, ecosystem: str) -> list[dict]:
@@ -251,9 +305,52 @@ def _matches(match: dict, cpes: list[str], version: str) -> bool:
         return False
     low, below, upto, above = (match.get(k) for k in ("versionStartIncluding", "versionEndExcluding", "versionEndIncluding", "versionStartExcluding"))
     if not (low or below or upto or above):
-        return parts[5] in ("*", "-") or vkey(parts[5]) == vkey(version)
+        return parts[5] == "*" or (parts[5] != "-" and vkey(parts[5]) == vkey(version))  # «-» = sin especificar
     v = vkey(version)
     return not ((low and v < vkey(low)) or (above and v <= vkey(above)) or (below and v >= vkey(below)) or (upto and v > vkey(upto)))
+
+
+def _level(score) -> str:
+    return "Sin nivel" if score is None else "Crítica" if score >= 9 else "Alta" if score >= 7 else "Media" if score >= 4 else "Baja"
+
+
+def _from_record(cve: dict, fix: str) -> dict:
+    metrics = cve.get("metrics", {})
+    data = next((metrics[k][0]["cvssData"] for k in ("cvssMetricV31", "cvssMetricV40", "cvssMetricV30", "cvssMetricV2") if metrics.get(k)), {})
+    f = finding(cve["id"], _level(data.get("baseScore")), data.get("baseScore"), [d["value"] for w in cve.get("weaknesses", []) for d in w.get("description", [])],
+                data.get("vectorString", ""), next((d["value"] for d in cve.get("descriptions", []) if d.get("lang") == "en"), ""), fix)
+    f["kev"] = "cisaExploitAdd" in cve
+    return f
+
+
+def from_recent(records: list[dict], tool: str, version: str) -> list[dict]:
+    """Fallas aún sin analizar por NVD: se usa lo que declara quien las publicó."""
+    v, out = vkey(version), []
+    for item in records:
+        cve = item.get("cve", {})
+        if cve.get("configurations"):
+            continue  # ya analizada: manda la consulta por versión
+        fixes, hit = [], False
+        for data in (d for a in cve.get("affected", []) for d in a.get("affectedData", [])):
+            product = re.sub(r"^\.net \d+\.\d+ runtime$", ".net", str(data.get("product", "")).lower())
+            if product not in NAMES[tool]:
+                continue
+            for r in data.get("versions", []):
+                since, below, upto = (str(r.get(k) or "").removesuffix(".*") for k in ("version", "lessThan", "lessThanOrEqual"))
+                bounds = [b for b in (since, below, upto) if b not in ("", "*")]
+                if r.get("status") != "affected" or not all(re.fullmatch(r"v?\d+(\.\d+){0,3}[a-z]*", b) for b in bounds):
+                    continue
+                if not (below or upto):
+                    inside = bool(since) and v == vkey(since)
+                else:
+                    inside = v >= vkey(since or "0") and (below in ("", "*") or v < vkey(below)) and (upto in ("", "*") or v <= vkey(upto))
+                if inside:
+                    hit = True
+                    if below not in ("", "*"):
+                        fixes.append(below)
+        if hit:
+            out.append(_from_record(cve, max(fixes, key=vkey) if fixes else ""))
+    return out
 
 
 def from_nvd(records: list[dict], cpes: list[str], version: str, os_name: str) -> list[dict]:
@@ -264,15 +361,8 @@ def from_nvd(records: list[dict], cpes: list[str], version: str, os_name: str) -
                 for n in c.get("nodes", []) for m in n.get("cpeMatch", []) if _matches(m, cpes, version)]
         if not hits:
             continue
-        metrics = cve.get("metrics", {})
-        data = next((metrics[k][0]["cvssData"] for k in ("cvssMetricV31", "cvssMetricV40", "cvssMetricV30", "cvssMetricV2") if metrics.get(k)), {})
-        score = data.get("baseScore")
-        severity = "Sin nivel" if score is None else "Crítica" if score >= 9 else "Alta" if score >= 7 else "Media" if score >= 4 else "Baja"
         fixes = [m["versionEndExcluding"] for m in hits if m.get("versionEndExcluding")]
-        f = finding(cve["id"], severity, score, [d["value"] for w in cve.get("weaknesses", []) for d in w.get("description", [])],
-                    data.get("vectorString", ""), next((d["value"] for d in cve.get("descriptions", []) if d.get("lang") == "en"), ""),
-                    max(fixes, key=vkey) if fixes else "")
-        f["kev"] = "cisaExploitAdd" in cve
+        f = _from_record(cve, max(fixes, key=vkey) if fixes else "")
         out[f["id"]] = f
     return list(out.values())
 
@@ -320,6 +410,13 @@ def worst_first(findings: list[dict]) -> list[dict]:
     return sorted(findings, key=lambda f: (not f["kev"], ORDER[f["severity"]], -(f["score"] or 0)))
 
 
+def same_branch(current: str, releases: list[str], tool: str) -> str:
+    """La última de tu rama, si es más nueva que la tuya."""
+    depth = 1 if tool in MAJOR_BRANCH else 2
+    branch = [r for r in releases if vkey(r)[:depth] == vkey(current)[:depth] and vkey(r) > vkey(current)]
+    return max(branch, key=vkey) if branch else ""
+
+
 def recommend(current: str, findings: list[dict], releases: list[str], tool: str = "") -> str:
     """Versión a la que subir: la última de tu misma rama si cubre las correcciones; si no, la última."""
     if not findings or not releases:
@@ -327,7 +424,7 @@ def recommend(current: str, findings: list[dict], releases: list[str], tool: str
     fixes = [f["fix"] for f in findings if f["fix"]]
     need = max(fixes, key=vkey) if fixes else current
     cur = vkey(current)
-    depth = 1 if tool in ("nodejs", "docker") else 2  # en estos la rama es el número mayor
+    depth = 1 if tool in MAJOR_BRANCH else 2
     branch = [r for r in releases if vkey(r)[:depth] == cur[:depth]]
     if branch:
         best = max(branch, key=vkey)
@@ -375,7 +472,29 @@ def releases(tool: str, current: str, os_name: str) -> list[str]:
         if os_name == "windows":
             return [m[1] for r in _github("git-for-windows/git") if (m := re.match(r"v(\d+\.\d+\.\d+)\.windows", r["tag_name"]))]
         return _listing("https://mirrors.edge.kernel.org/pub/software/scm/git/", r'href="git-(\d+\.\d+\.\d+)\.tar\.xz"')
+    if tool != "docker":
+        return _extra_releases(tool, current)
     return [r["tag_name"][8:] for r in _github("moby/moby") if re.fullmatch(r"docker-v\d+\.\d+\.\d+", r["tag_name"])]
+
+
+def _extra_releases(tool: str, current: str) -> list[str]:
+    major = current.split(".")[0]
+    if tool == "java":
+        found = get_json(f"https://api.adoptium.net/v3/assets/latest/{major}/hotspot?image_type=jdk")
+        return [found[0]["version"]["openjdk_version"].split("+")[0]] if found else []
+    if tool == "dotnet":
+        index = get_json("https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json")["releases-index"]
+        return [r["latest-runtime"] for r in index if "-" not in r["latest-runtime"]]
+    if tool == "npm":
+        return [get_json("https://registry.npmjs.org/npm/latest")["version"]]
+    if tool == "pip":
+        return [get_json("https://pypi.org/pypi/pip/json")["info"]["version"]]
+    if tool == "kubectl":
+        names = ["stable.txt", f"stable-{'.'.join(current.split('.')[:2])}.txt"]
+        return [get(f"https://dl.k8s.io/release/{n}").decode().strip().lstrip("v") for n in names]
+    if tool == "awscli":
+        return [t["name"] for t in get_json("https://api.github.com/repos/aws/aws-cli/tags?per_page=60") if re.fullmatch(r"\d+\.\d+\.\d+", t["name"])]
+    return [v for v in get_json("https://update.code.visualstudio.com/api/releases/stable")[:60]]
 
 
 def _sum_from(url: str, filename: str) -> str | None:

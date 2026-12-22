@@ -10,4 +10,6 @@ El proyecto tiene dos herramientas independientes. Usa la que necesites.
 | Necesita | Python, sus dependencias y un navegador | Solo Python 3.9 o superior |
 | Arranque | `cd pagina-web` y `python -m monitor serve` ([guía](pagina-web/README.md)) | `cd terminal` y `./vulneral` o `vulneral.cmd` ([guía](terminal/README.md)) |
 
+La terminal **funciona mejor en Linux** (Ubuntu o Debian), donde puede revisar todos los paquetes del sistema.
+
 ![Página web](pagina-web/docs/img/inicio.png)

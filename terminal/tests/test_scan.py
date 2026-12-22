@@ -138,6 +138,50 @@ def test_a_second_source_fills_a_missing_fix(monkeypatch):
     monkeypatch.setattr(scan, "nvd_records", lambda cpes, v: [cve("CVE-A", rng("1.0", None, product="f5:nginx"))])
     monkeypatch.setattr(scan, "from_local", lambda *a: [scan.finding("CVE-A", "Media", None, [], "", "x", "1.30.9")])
     monkeypatch.setattr(scan, "releases", lambda *a: ["1.30.9"])
+    monkeypatch.setattr(scan, "recent_records", lambda tool: [])
     monkeypatch.setenv("MONITOR_DB", __file__)
     r = cli.review({"tool": "nginx", "version": "1.24.0"}, ["nvd", "local"], None)
     assert [(f["id"], f["fix"]) for f in r["findings"]] == [("CVE-A", "1.30.9")] and r["target"] == "1.30.9"
+
+
+def recent(cid, product, *versions):
+    return {"cve": {"id": cid, "descriptions": [{"lang": "en", "value": "x"}], "affected": [{"affectedData": [{"product": product, "versions": list(versions)}]}]}}
+
+
+def test_flaws_nvd_has_not_analyzed_yet_are_found():
+    data = [recent("CVE-N", "node", {"status": "affected", "version": "23.0.0", "lessThan": "24.24.0"}),
+            recent("CVE-P", "PHP", {"status": "affected", "version": "8.1.*", "lessThan": "8.1.29"}),
+            recent("CVE-X", "node-opcua", {"status": "affected", "version": "0", "lessThan": "99"})]
+    assert [(f["id"], f["fix"]) for f in scan.from_recent(data, "nodejs", "24.22.3")] == [("CVE-N", "24.24.0")]
+    assert scan.from_recent(data, "nodejs", "24.24.0") == []
+    assert [f["id"] for f in scan.from_recent(data, "php", "8.1.2")] == ["CVE-P"]
+
+
+def test_summary_lists_every_tool_even_the_missing_ones():
+    from detector import cli
+    results = [{"tool": "nodejs", "version": "24.22.3", "findings": [{"severity": "Alta", "kev": False}], "errors": [], "asked": True, "target": "24.24.0"},
+               {"tool": "git", "version": "2.56.1", "findings": [], "errors": [], "asked": True, "target": ""},
+               {"tool": "docker", "version": "29.9.2", "findings": [], "errors": ["x"], "asked": False, "target": ""}]
+    text = cli.summary(results, full=True)
+    assert all(tool[0] in text for tool in scan.TOOLS.values())
+    assert "no encontrado" in text and "[1]" in text and "24.24.0" in text and "no se pudo consultar" in text
+
+
+def test_an_accidental_enter_does_not_close_the_menu(monkeypatch, capsys):
+    from detector import cli
+    answers = iter(["", "7", "0"])
+    monkeypatch.setattr("builtins.input", lambda *a: next(answers))
+    cli.menu([{"tool": "git", "version": "1.0.0", "findings": [{"severity": "Alta", "kev": False}], "errors": [], "asked": True, "target": "2.0.0"}])
+    assert next(answers, "fin") == "fin"
+
+
+def test_says_how_many_flaws_remain_after_updating(monkeypatch):
+    from detector import cli
+    data = [recent("CVE-1", "cpython", {"status": "affected", "version": "0", "lessThan": "3.14.0"}),
+            recent("CVE-2", "cpython", {"status": "affected", "version": "0", "lessThan": "3.16.0"})]
+    monkeypatch.setattr(scan, "nvd_records", lambda cpes, v: [])
+    monkeypatch.setattr(scan, "recent_records", lambda tool: data)
+    monkeypatch.setattr(scan, "releases", lambda *a: ["3.13.18", "3.15.3"])
+    r = cli.review({"tool": "python", "version": "3.13.17"}, ["nvd"], None)
+    assert r["target"] == "3.15.3" and r["left"] == 1
+    assert "quedaría 1" in cli.summary([r], full=False)

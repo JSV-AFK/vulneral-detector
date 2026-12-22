@@ -12,7 +12,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from . import scan
+from . import inventory, project, scan, weekly
 
 HOME = Path(os.environ.get("VULNERAL_HOME") or Path.home() / ".vulneral")
 SOURCES = [("nvd", "NVD (NIST): qué versiones están afectadas"),
@@ -39,7 +39,24 @@ def banner() -> str:
     return "\n".join(rows + ["  Lo que tienes instalado, frente a las fallas conocidas."])
 
 
+def flush_input() -> None:
+    """Lo tecleado mientras se consultaba (un Enter de impaciencia) no debe contestar la siguiente pregunta."""
+    if not sys.stdin.isatty():
+        return
+    try:
+        if os.name == "nt":
+            import msvcrt
+            while msvcrt.kbhit():
+                msvcrt.getwch()
+        else:
+            import termios
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    except (ImportError, OSError, ValueError):
+        pass
+
+
 def ask(question: str, default: str = "") -> str:
+    flush_input()
     return input(paint(question, "1") + " ").strip() or default
 
 
@@ -80,6 +97,7 @@ def review(item: dict, sources: list[str], kev: set[str] | None) -> dict:
     tool, version = item["tool"], item["version"]
     findings: dict[str, dict] = {}
     errors, asked = [], False
+    checks = []  # las mismas fuentes, para probar después la versión recomendada
     ecosystem = scan.distro_ecosystem() if item.get("package") else None
 
     def add(found: list[dict]) -> None:
@@ -98,28 +116,42 @@ def review(item: dict, sources: list[str], kev: set[str] | None) -> dict:
         if "nvd" in sources:
             try:
                 cpes = scan.TOOLS[tool][3]
-                add(scan.from_nvd(scan.nvd_records(cpes, version), cpes, version, scan.system()))
+                records, latest = scan.nvd_records(cpes, version), scan.recent_records(tool)
+                checks += [lambda v: scan.from_nvd(records, cpes, v, scan.system()), lambda v: scan.from_recent(latest, tool, v)]
+                for check in checks:
+                    add(scan.only_relevant(tool, check(version)))
                 asked = True
             except (OSError, ValueError) as ex:
                 errors.append(f"NVD: {ex}")
         if "local" in sources:
             db = os.environ.get("MONITOR_DB") or str(Path(__file__).resolve().parents[2] / "pagina-web" / "monitor.db")
             if os.path.exists(db):
-                add(scan.from_local(db, tool, version))
+                checks.append(lambda v: scan.from_local(db, tool, v))
+                add(scan.only_relevant(tool, checks[-1](version)))
                 asked = asked or "nvd" not in sources
     for f in findings.values():
         if kev and f["id"] in kev:
             f["kev"] = True
-    result = {**item, "findings": scan.worst_first(list(findings.values())), "errors": errors, "asked": asked, "target": ""}
+    result = {**item, "findings": scan.worst_first(list(findings.values())), "errors": errors, "asked": asked, "target": "", "left": 0, "stay": "", "stay_left": 0}
     if result["findings"] and not ecosystem:
         try:
-            result["target"] = scan.recommend(version, result["findings"], scan.releases(tool, version, scan.system()), tool)
+            releases = scan.releases(tool, version, scan.system())
+            result["target"] = scan.recommend(version, result["findings"], releases, tool)
+
+            def left(candidate: str) -> int:
+                return len({f["id"] for check in checks for f in check(candidate)}.intersection(findings))
+
+            if result["target"]:
+                result["left"] = left(result["target"])
+                stay = scan.same_branch(version, releases, tool)
+                if stay and stay != result["target"]:
+                    result["stay"], result["stay_left"] = stay, left(stay)
         except (OSError, ValueError, KeyError) as ex:
             errors.append(f"Versiones oficiales: {ex}")
     return result
 
 
-def show(r: dict) -> None:
+def detail(r: dict) -> None:
     name = scan.TOOLS[r["tool"]][0]
     version = r.get("full") or r["version"]
     total = len(r["findings"])
@@ -154,6 +186,12 @@ def show(r: dict) -> None:
             print(f"    {total - fixed} aún sin parche en tu distribución.")
     elif r["target"]:
         print(paint(f"\n  → Actualiza a {name} {r['target']}", "1;36"))
+        if r["target"].split(".")[:2] != r["version"].split(".")[:2] and r["tool"] not in scan.MAJOR_BRANCH:
+            print("    Es un cambio de rama: comprueba que tus programas sigan funcionando.")
+        if r.get("left"):
+            print(f"    {r['left']} de estas fallas siguen en esa versión: aún no hay una publicada que las corrija.")
+        if r.get("stay"):
+            print(f"    Sin cambiar de rama: {r['stay']}{remain(r['stay_left'])}.")
     else:
         print(paint("\n  → No encontré una versión más nueva que recomendar: revisa la página oficial.", "1;33"))
 
@@ -172,27 +210,87 @@ def open_link(url: str) -> None:
     webbrowser.open(url)
 
 
-def act(results: list[dict]) -> None:
-    pending = [r for r in results if r["findings"]]
-    while pending:
-        print(paint("\n¿Qué quieres actualizar?", "1"))
-        for i, r in enumerate(pending, 1):
-            goal = r["target"] or ("con apt" if r.get("package") else "ver página")
-            print(f"   [{i}] {scan.TOOLS[r['tool']][0]} {r['version']} → {goal}")
-        answer = ask("   Número (Enter = salir):")
-        if not answer.isdigit() or not 0 < int(answer) <= len(pending):
-            return
-        r = pending[int(answer) - 1]
+# Programas conocidos que aún no se revisan: se dice, para que nadie los crea cubiertos.
+OTHERS = {"Go": "go", "Rust": "rustc", "Ruby": "ruby", "Perl": "perl",
+          "MySQL": "mysql", "PostgreSQL": "psql", "Redis": "redis-server", "MongoDB": "mongod",
+          "Terraform": "terraform", "Azure CLI": "az", "Google Cloud CLI": "gcloud"}
+
+
+def remain(n: int) -> str:
+    return f" ({'quedaría' if n == 1 else 'quedarían'} {n})" if n else ""
+
+
+def summary(results: list[dict], full: bool) -> str:
+    """Un renglón por herramienta. `full` = se revisó el equipo, así que también se dice lo que no está."""
+    lines, number = [paint("\n  RESUMEN", "1;35")], 0
+    for tool, spec in scan.TOOLS.items():
+        mine = [r for r in results if r["tool"] == tool]
+        if not mine and full:
+            lines.append(paint(f"       {spec[0]:<20}{'—':<10}no encontrado", "90"))
+        for r in mine:
+            number, line = _row(r, spec[0], number)
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def _row(r: dict, name: str, number: int) -> tuple[int, str]:
+    total, tag = len(r["findings"]), "   "
+    if total:
+        number += 1
+        tag = f"[{number}]"
+        worst = "se están explotando" if any(f["kev"] for f in r["findings"]) else f"la peor: {r['findings'][0]['severity'].lower()}"
+        goal = f" → {r['target']}{remain(r.get('left', 0))}" if r["target"] else " → con apt" if r.get("package") else ""
+        if r.get("stay"):
+            goal = f" → {r['stay']}{remain(r['stay_left'])} o {r['target']}{remain(r['left'])}"
+        status = paint(f"{total} falla{'s' * (total != 1)} ({worst}){goal}", "1;31")
+    elif r["errors"]:
+        status = paint("no se pudo consultar", "33")
+    elif r["asked"]:
+        status = paint("sin fallas conocidas", "32")
+    else:
+        status = paint("sin revisar con estas fuentes", "33")
+    return number, f"  {tag:<5}{name:<20}{r['version']:<10}{status}"
+
+
+
+def actions(r: dict) -> None:
+    detail(r)
+    while True:
+        print(paint(f"\n  ¿Qué hago con {scan.TOOLS[r['tool']][0]}?", "1"))
         if r.get("package"):
-            print(f"\n  Lo instaló tu sistema; actualízalo así (no lo ejecuto por ti):\n  {apt_command(r)}")
-            if yes("  ¿Abro la ficha oficial de la falla más grave?"):
-                open_link(r["findings"][0]["url"])
-            continue
-        choice = ask("   (a) abrir el sitio oficial · (d) descargar · Enter volver:").lower()
-        if choice == "a":
-            open_link(scan.TOOLS[r["tool"]][4])
-        elif choice == "d":
+            print("   1) Mostrar el comando para actualizar")
+        elif r["target"]:
+            print(f"   1) Descargar la versión {r['target']}")
+        print("   2) Abrir el sitio oficial")
+        if r.get("stay") and not r.get("package"):
+            print(f"   4) Descargar la {r['stay']}, sin cambiar de rama")
+        print("   3) Abrir la ficha de la falla más grave")
+        print("   0) Volver al resumen")
+        choice = ask("  Elige un número:")
+        if choice == "0":
+            return
+        if choice == "1" and r.get("package"):
+            print(f"\n  No lo ejecuto por ti. Copia y pega:\n  {apt_command(r)}")
+        elif choice == "1" and r["target"]:
             download(r)
+        elif choice == "4" and r.get("stay"):
+            download({**r, "target": r["stay"]})
+        elif choice == "2":
+            open_link(scan.TOOLS[r["tool"]][4])
+        elif choice == "3":
+            open_link(r["findings"][0]["url"])
+
+
+def menu(results: list[dict], full: bool = False) -> None:
+    order = list(scan.TOOLS)
+    pending = sorted((r for r in results if r["findings"]), key=lambda r: order.index(r["tool"]))
+    while pending:
+        print(summary(results, full))
+        answer = ask("\n  Número para ver el detalle y actualizar (0 = salir):")
+        if answer == "0":
+            return
+        if answer.isdigit() and 0 < int(answer) <= len(pending):
+            actions(pending[int(answer) - 1])
 
 
 def download(r: dict) -> None:
@@ -237,50 +335,179 @@ def manual(args: list[str]) -> list[dict]:
     return out
 
 
+def check_installed(args: list[str]) -> None:
+    cfg = choose()
+    scan.prune(HOME, cfg["days"])
+    items = manual(args)
+    scanned = False
+    if not args:
+        print(paint("\n3. ¿Reviso las herramientas instaladas?", "1"))
+        print(f"   Ejecuto solo sus órdenes de versión: {', '.join(t[0] for t in scan.TOOLS.values())}.")
+        if yes("  "):
+            items, scanned = scan.detect(), True
+        else:
+            items = manual(ask("\n   Escribe qué revisar, por ejemplo php=8.1.2 (Enter = salir):").split())
+    if not items:
+        print("\nNo hay nada que revisar.")
+        return
+    print(f"\nEncontradas: {', '.join(scan.TOOLS[i['tool']][0] + ' ' + i['version'] for i in items)}")
+    print("Consultando… NVD limita las consultas, así que puede tardar un par de minutos.")
+    kev = None
+    if "kev" in cfg["sources"]:
+        try:
+            kev = scan.kev_ids()
+        except (OSError, ValueError) as ex:
+            print(paint(f"  Sin respuesta de CISA KEV: {scan.clean(ex)}", "33"))
+    results = []
+    for i, item in enumerate(items, 1):
+        print(f"  Revisando {scan.TOOLS[item['tool']][0]} {item['version']} ({i} de {len(items)})…", flush=True)
+        results.append(review(item, cfg["sources"], kev))
+    if cfg["days"] > 0:
+        report = HOME / f"informe-{time.strftime('%Y%m%d-%H%M%S')}.json"
+        report.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"\nInforme guardado: {report}")
+    if any(r["errors"] and "CERTIFICATE" in " ".join(r["errors"]) for r in results):
+        print(f"Tu Python no tiene certificados raíz ({ssl.get_default_verify_paths().cafile}). En macOS ejecuta «Install Certificates.command».")
+    print("\nNo ver fallas no garantiza estar a salvo: solo cubre lo que las fuentes han publicado.")
+    full = not args and scanned
+    others = [name for name, cmd in OTHERS.items() if shutil.which(cmd)] if full else []
+    if others:
+        print(paint(f"\nTambién veo instalados, pero todavía NO los reviso: {', '.join(others)}.", "33"))
+    if any(r["findings"] for r in results):
+        menu(results, full)
+    else:
+        print(summary(results, full))
+
+
+def check_project(folder: str = "") -> None:
+    folder = folder or ask("\n  Ruta de la carpeta del proyecto (Enter = la actual):", ".")
+    path = Path(folder.strip('"')).expanduser()
+    if not path.is_dir():
+        print("  Esa carpeta no existe.")
+        return
+    try:
+        deps, loose = project.read(path)
+    except (OSError, ValueError) as ex:
+        print(f"  No pude leer el proyecto: {scan.clean(ex)}")
+        return
+    if loose:
+        print(paint(f"  {len(loose)} líneas sin versión exacta (==) no se pueden revisar, por ejemplo: {loose[0]}", "33"))
+    if not deps:
+        print("  No encontré versiones exactas en package-lock.json ni en requirements*.txt.")
+        return
+    print(f"  Encontré {len(deps)} librerías. Sus nombres y versiones se envían a OSV (osv.dev) para compararlas.")
+    if not yes("  ¿Continúo?", True):
+        return
+    try:
+        found = project.review(deps)
+    except (OSError, ValueError, KeyError) as ex:
+        print(paint(f"  No se pudo consultar OSV: {scan.clean(ex)}", "33"))
+        return
+    if not found:
+        print(paint("\n  Sin fallas conocidas en OSV para estas versiones.", "32"))
+        return
+    print(paint(f"\n  {len(found)} librerías con fallas:", "1;31"))
+    for item in found:
+        worst = item["findings"][0] if item["findings"] else None
+        print(f"\n  {paint(item['name'], '1;35')} {item['version']} · {item['total']} aviso{'s' * (item['total'] != 1)}")
+        if worst:
+            print(textwrap.fill(f"{worst['severity']}: {worst['detail']}", 78, initial_indent="    ", subsequent_indent="    "))
+            print(f"    {worst['url']}")
+        fix = project.command(item)
+        print(paint(f"    → {fix}", "1;36") if fix else "    Sin versión corregida publicada.")
+    if any(project.command(i) for i in found):
+        print("\n  No ejecuto nada por ti. Actualizar puede romper tu proyecto: pruébalo después.")
+
+
+def weekly_menu() -> None:
+    launcher = Path(__file__).resolve().parents[1] / ("vulneral.cmd" if scan.system() == "windows" else "vulneral")
+    print(paint("\n  Revisión semanal", "1"))
+    print("  Revisa sola lo instalado y avisa solo de fallas nuevas. Crea una tarea en tu sistema.")
+    print("   1) Activar\n   2) Desactivar\n   0) Volver")
+    choice = ask("  Elige un número:")
+    if choice == "1":
+        choose()
+        print("  " + weekly.schedule(str(launcher), True))
+    elif choice == "2":
+        print("  " + weekly.schedule(str(launcher), False))
+
+
+def weekly_run() -> None:
+    """Sin preguntas: la persona lo autorizó al activar la tarea."""
+    try:
+        sources = json.loads((HOME / "config.json").read_text(encoding="utf-8"))["sources"]
+    except (OSError, ValueError, KeyError):
+        sources = [k for k, _ in SOURCES]
+    first = not (HOME / "estado.json").is_file()
+    try:
+        before = json.loads((HOME / "estado.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        before = {}
+    kev = None
+    if "kev" in sources:
+        try:
+            kev = scan.kev_ids()
+        except (OSError, ValueError):
+            pass
+    results = [review(item, sources, kev) for item in scan.detect()]
+    new, state = weekly.compare(before, results)
+    HOME.mkdir(parents=True, exist_ok=True)
+    (HOME / "estado.json").write_text(json.dumps(state), encoding="utf-8")
+    failed = sum(bool(r["errors"]) for r in results)
+    lines = [f"Revisión del {time.strftime('%Y-%m-%d %H:%M')}: {len(new)} fallas nuevas; {failed} herramientas sin consultar del todo."]
+    if first:
+        lines = [f"Primera revisión ({time.strftime('%Y-%m-%d %H:%M')}): {len(new)} fallas conocidas. Desde ahora solo aviso de las nuevas."]
+    lines += [f"  {what}: {cid}" for what, cid in new]
+    (HOME / "novedades.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+    if new and not first:
+        weekly.notify(f"{len(new)} fallas nuevas en lo que tienes instalado. Abre Vulneral Detector.")
+
+
+MENU = """
+  1) Revisar lo que tengo instalado
+  2) Revisar un proyecto (package-lock.json, requirements.txt)
+  3) Ver todo lo instalado y sus actualizaciones
+  4) Revisión semanal automática
+  0) Salir"""
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")
     if os.name == "nt":
         os.system("")  # activa los colores en la consola de Windows
     args = [a for a in (sys.argv[1:] if argv is None else argv) if a != "revisar"]
-    print(paint(banner(), "1;35"))
-    if any(a in ("-h", "--help", "--ayuda") for a in args):
-        print("\nUso: vulneral                 pregunta y revisa lo instalado\n     vulneral php=8.1.2 ...   revisa las versiones que escribas")
-        return 0
     try:
-        cfg = choose()
-        scan.prune(HOME, cfg["days"])
-        items = manual(args)
-        if not args:
-            print(paint("\n3. ¿Reviso las herramientas instaladas?", "1"))
-            print(f"   Ejecuto solo sus órdenes de versión: {', '.join(t[0] for t in scan.TOOLS.values())}.")
-            if yes("  "):
-                items = scan.detect()
-            else:
-                items = manual(ask("\n   Escribe qué revisar, por ejemplo php=8.1.2 (Enter = salir):").split())
-        if not items:
-            print("\nNo hay nada que revisar.")
+        if args[:1] == ["semanal"]:
+            weekly_run()
             return 0
-        print(f"\nEncontradas: {', '.join(scan.TOOLS[i['tool']][0] + ' ' + i['version'] for i in items)}")
-        print("Consultando… NVD limita las consultas, así que puede tardar un par de minutos.")
-        kev = None
-        if "kev" in cfg["sources"]:
-            try:
-                kev = scan.kev_ids()
-            except (OSError, ValueError) as ex:
-                print(paint(f"  Sin respuesta de CISA KEV: {scan.clean(ex)}", "33"))
-        results = []
-        for item in items:
-            results.append(review(item, cfg["sources"], kev))
-            show(results[-1])
-        if cfg["days"] > 0:
-            report = HOME / f"informe-{time.strftime('%Y%m%d-%H%M%S')}.json"
-            report.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
-            print(f"\nInforme guardado: {report}")
-        if any(r["errors"] and "CERTIFICATE" in " ".join(r["errors"]) for r in results):
-            print(f"Tu Python no tiene certificados raíz ({ssl.get_default_verify_paths().cafile}). En macOS ejecuta «Install Certificates.command».")
-        print("\nNo ver fallas no garantiza estar a salvo: solo cubre lo que las fuentes han publicado.")
-        act(results)
+        print(paint(banner(), "1;35"))
+        if any(a in ("-h", "--help", "--ayuda") for a in args):
+            print("\nUso: vulneral                  menú principal\n     vulneral php=8.1.2 ...    revisa las versiones que escribas\n"
+                  "     vulneral proyecto RUTA    revisa las librerías de un proyecto\n     vulneral todo             todo lo instalado\n"
+                  "     vulneral semanal          revisión sin preguntas, avisa de lo nuevo")
+        elif args[:1] == ["proyecto"]:
+            check_project(" ".join(args[1:]) or ".")
+        elif args[:1] == ["todo"]:
+            inventory.show()
+        elif args:
+            check_installed(args)
+        else:
+            news = HOME / "novedades.txt"
+            if news.is_file():
+                print(paint(f"\n  {news.read_text(encoding='utf-8', errors='replace').splitlines()[0]}\n  Detalle: {news}", "33"))
+            while True:
+                print(MENU)
+                choice = ask("  Elige un número:")
+                if choice == "0":
+                    break
+                action = {"1": lambda: check_installed([]), "2": check_project, "3": inventory.show, "4": weekly_menu}.get(choice)
+                if action:
+                    try:
+                        action()
+                    except (OSError, ValueError) as ex:
+                        print(paint(f"  No se pudo completar: {scan.clean(ex)}", "33"))
     except (KeyboardInterrupt, EOFError):
         print("\nCancelado.")
         return 1
