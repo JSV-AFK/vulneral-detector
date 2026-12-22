@@ -163,8 +163,8 @@ def test_summary_lists_every_tool_even_the_missing_ones():
                {"tool": "git", "version": "2.56.1", "findings": [], "errors": [], "asked": True, "target": ""},
                {"tool": "docker", "version": "29.9.2", "findings": [], "errors": ["x"], "asked": False, "target": ""}]
     text = cli.summary(results, full=True)
-    assert all(tool[0] in text for tool in scan.TOOLS.values())
-    assert "no encontrado" in text and "[1]" in text and "24.24.0" in text and "no se pudo consultar" in text
+    assert all(tool[0] in text for tool in scan.TOOLS.values()), "también las que faltan"
+    assert "No encontré:" in text and "[1]" in text and "24.24.0" in text and "no se pudo consultar" in text
 
 
 def test_an_accidental_enter_does_not_close_the_menu(monkeypatch, capsys):

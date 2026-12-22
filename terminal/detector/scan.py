@@ -17,6 +17,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import catalog
+
 # Cómo llama cada fuente a estos productos en la base de la página web.
 NAMES = {"php": {"php"}, "python": {"python", "cpython"}, "nodejs": {"node", "node.js", "nodejs"},
          "nginx": {"nginx", "nginx open source", "nginx plus"}, "apache": {"apache", "http server", "apache http server", "apache2", "httpd"},
@@ -52,6 +54,14 @@ TOOLS = {
     "awscli": ("AWS CLI", [["aws", "--version"]], r"aws-cli/(\d+\.\d+\.\d+)", ["amazon:aws_command_line_interface"], "https://aws.amazon.com/cli/"),
     "vscode": ("VS Code", [["code", "--version"]], r"^(\d+\.\d+\.\d+)$", ["microsoft:visual_studio_code"], "https://code.visualstudio.com/Download"),
 }
+
+CATEGORY = dict(catalog.BASE)
+for _t in catalog.TOOLS:
+    TOOLS[_t.id] = (_t.name, [_t.command.split()] if _t.command else [], _t.pattern, [_t.cpe] if _t.cpe else [], _t.page)
+    CATEGORY[_t.id] = _t.category
+    NAMES[_t.id] = {_t.name.lower(), _t.cpe.split(":")[-1].replace("_", " ").replace("\\", "")} - {""}
+# mismo orden en el resumen y en el menú: por categoría
+ORDERED = sorted(TOOLS, key=lambda t: catalog.CATEGORIES.index(CATEGORY[t]))
 
 
 def system() -> str:
@@ -89,6 +99,8 @@ def run(cmd: list[str]) -> str:
 
 
 def parse_versions(tool: str, output: str) -> list[str]:
+    if tool == "vim":
+        return catalog.vim_version(output)
     found = re.findall(TOOLS[tool][2], output, re.M)
     if tool != "dotnet":  # .NET convive en varias ramas; del resto manda la primera
         return found[:1]
@@ -142,9 +154,25 @@ def detect() -> list[dict]:
                 continue
             versions = parse_versions(tool, run([path, *cmd[1:]]))
             if versions:
-                found += [{"tool": tool, "version": v, "path": path, **origin(path)} for v in versions]
+                found += [{"tool": tool, "version": v, "path": path, "bundled": bundled(path, system()), **origin(path)} for v in versions]
                 break
-    return found
+    return found + [f for f in packaged() if f["tool"] not in {x["tool"] for x in found}]
+
+
+def bundled(path: str, os_name: str) -> bool:
+    """Viene con Windows o macOS: el fabricante lo parchea sin cambiar el número, así que la versión no basta."""
+    if os_name == "windows":
+        return "\\windows\\system32\\" in path.lower()
+    return os_name == "mac" and path.startswith(("/usr/bin/", "/usr/sbin/", "/bin/"))
+
+
+def packaged() -> list[dict]:
+    """Programas con ventanas, que no responden en la terminal: se preguntan al gestor de paquetes."""
+    if system() == "windows" and shutil.which("winget"):
+        return catalog.from_winget(run([shutil.which("winget"), "list", "--accept-source-agreements", "--disable-interactivity"]))
+    if system() == "mac" and shutil.which("brew"):
+        return catalog.from_brew(run([shutil.which("brew"), "list", "--versions"]))
+    return []
 
 
 def distro_ecosystem(release: str | None = None) -> str | None:
@@ -210,14 +238,17 @@ _published: dict[str, list[dict]] = {}
 def recent_records(tool: str) -> list[dict]:
     """Lo publicado en los últimos 120 días (el máximo que admite una consulta de NVD)."""
     global _last_nvd
-    source = PUBLISHERS[tool]
+    # sin publicador conocido se busca por nombre; después se filtra por el producto exacto
+    source = PUBLISHERS.get(tool)
+    search = {"sourceIdentifier": source} if source else {"keywordSearch": TOOLS[tool][0]}
+    source = source or tool
     if source not in _published:
         key, out, start = os.environ.get("NVD_API_KEY"), [], 0
         now = time.time()
         stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
         while True:
             time.sleep(max(0.0, (0.8 if key else 6.5) - (time.time() - _last_nvd)))
-            query = urllib.parse.urlencode({"sourceIdentifier": source, "pubStartDate": stamp(now - 119 * 86400), "pubEndDate": stamp(now), "startIndex": start})
+            query = urllib.parse.urlencode({**search, "pubStartDate": stamp(now - 119 * 86400), "pubEndDate": stamp(now), "startIndex": start})
             page = get_json(f"{NVD}?{query}&noRejected", headers={"apiKey": key} if key else None)
             _last_nvd = time.time()
             out += page.get("vulnerabilities", [])
@@ -323,6 +354,14 @@ def _from_record(cve: dict, fix: str) -> dict:
     return f
 
 
+def _same_vendor(tool: str, vendor: str) -> bool:
+    """En el catálogo no hay publicador fijo: sin esto, cualquier producto llamado «cli» contaría como GitHub CLI."""
+    if tool in PUBLISHERS:
+        return True
+    plain = lambda text: re.sub(r"[^a-z0-9]", "", text.lower())
+    return plain(vendor) in {plain(x) for x in [TOOLS[tool][0], *(part for c in TOOLS[tool][3] for part in c.split(":"))]}
+
+
 def from_recent(records: list[dict], tool: str, version: str) -> list[dict]:
     """Fallas aún sin analizar por NVD: se usa lo que declara quien las publicó."""
     v, out = vkey(version), []
@@ -333,7 +372,7 @@ def from_recent(records: list[dict], tool: str, version: str) -> list[dict]:
         fixes, hit = [], False
         for data in (d for a in cve.get("affected", []) for d in a.get("affectedData", [])):
             product = re.sub(r"^\.net \d+\.\d+ runtime$", ".net", str(data.get("product", "")).lower())
-            if product not in NAMES[tool]:
+            if product not in NAMES[tool] or not _same_vendor(tool, str(data.get("vendor", ""))):
                 continue
             for r in data.get("versions", []):
                 since, below, upto = (str(r.get(k) or "").removesuffix(".*") for k in ("version", "lessThan", "lessThanOrEqual"))
@@ -455,6 +494,8 @@ def _python_releases() -> dict[str, str]:
 
 def releases(tool: str, current: str, os_name: str) -> list[str]:
     """Versiones publicadas, preguntadas al sitio oficial de cada proyecto."""
+    if tool not in catalog.BASE:
+        return []  # del catálogo no hay lista: se recomienda la versión mínima que corrige
     if tool == "php":
         branches = [".".join(current.split(".")[:2]), "8"]
         return [d["version"] for d in (get_json(f"https://www.php.net/releases/?json&version={b}") for b in branches) if d.get("version")]

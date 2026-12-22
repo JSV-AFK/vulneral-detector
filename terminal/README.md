@@ -26,7 +26,12 @@ vulneral.cmd                        # menú en Windows
 
 Primero aparece el nombre y después el menú:
 
-1. **Revisar lo instalado.** Pregunta qué fuentes consultar, cuántos días guardar los informes y si puede revisar. Cubre PHP, Python, Node.js, nginx, Apache, OpenSSL, Git, Docker, Java (9 o superior), .NET, npm, pip, kubectl, AWS CLI y VS Code.
+1. **Revisar lo instalado.** Pregunta qué fuentes consultar, cuántos días guardar los informes y si puede revisar. Busca solo 65 herramientas:
+   - **Desarrollo:** PHP, Python, Node.js, Java (9 o superior), .NET, npm, pip, Git, Docker, kubectl, AWS CLI, VS Code, Go, Rust, Ruby, Perl, Gradle, Maven, Composer, Yarn, pnpm, Deno, Terraform, Helm, GitHub CLI, Postman, IntelliJ IDEA, PyCharm, Android Studio, Vim, Neovim y Notepad++.
+   - **Seguridad y redes:** nginx, Apache, OpenSSL, curl, Wget, OpenSSH, PuTTY, WinSCP, FileZilla, Nmap, Wireshark, Metasploit, Burp Suite, OWASP ZAP, sqlmap, hashcat, OpenVPN, WireGuard, KeePass, KeePassXC, GnuPG, VeraCrypt, Trivy, Ghidra, Suricata y VirtualBox.
+   - **Bases de datos:** PostgreSQL, MySQL, MariaDB, Redis, MongoDB, SQLite y DBeaver.
+
+   Los programas con ventanas se leen de `winget` (Windows) o `brew` (macOS). Para añadir otra herramienta basta una línea en `detector/catalog.py`.
 2. **Revisar un proyecto.** Lee `package-lock.json` y las líneas con `==` de `requirements*.txt`, sin ejecutar nada del proyecto. Envía nombres y versiones de las librerías a OSV.
 3. **Ver todo lo instalado.** Ver la tabla de arriba. En Ubuntu y Debian envía nombres y versiones de los paquetes a OSV.
 4. **Revisión semanal.** Crea una tarea (lunes a las 10:00) que revisa sola y avisa solo de fallas nuevas. Se desactiva desde el mismo menú.
@@ -51,6 +56,9 @@ Las versiones nuevas y las descargas se piden al sitio oficial de cada proyecto.
 - nginx y Docker no publican SHA-256: esas descargas no se verifican y el programa lo avisa.
 - NVD limita las consultas, así que tarda un par de minutos. Con `NVD_API_KEY` va más rápido.
 - No ver fallas no garantiza estar a salvo.
+- Lo que viene con Windows o macOS (curl, OpenSSH…) sale como «por confirmar»: el sistema lo parchea sin cambiar el número de versión.
+- En las herramientas añadidas por catálogo, las fallas aún sin analizar se buscan por nombre, así que alguna puede escaparse; y se recomienda la versión mínima que corrige, no la última.
+- Android Studio, OWASP ZAP y sqlmap se detectan, pero no hay base para comprobarlos.
 - La revisión semanal se salta si el equipo está apagado; en WSL necesita WSL abierto y `cron` activo.
 - macOS aún no está probado en un equipo real.
 

@@ -12,7 +12,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from . import inventory, project, scan, weekly
+from . import catalog, inventory, project, scan, weekly
 
 HOME = Path(os.environ.get("VULNERAL_HOME") or Path.home() / ".vulneral")
 SOURCES = [("nvd", "NVD (NIST): qué versiones están afectadas"),
@@ -113,7 +113,7 @@ def review(item: dict, sources: list[str], kev: set[str] | None) -> dict:
             except (OSError, ValueError) as ex:
                 errors.append(f"Ubuntu/Debian: {ex}")
     else:
-        if "nvd" in sources:
+        if "nvd" in sources and scan.TOOLS[tool][3]:
             try:
                 cpes = scan.TOOLS[tool][3]
                 records, latest = scan.nvd_records(cpes, version), scan.recent_records(tool)
@@ -132,11 +132,15 @@ def review(item: dict, sources: list[str], kev: set[str] | None) -> dict:
     for f in findings.values():
         if kev and f["id"] in kev:
             f["kev"] = True
-    result = {**item, "findings": scan.worst_first(list(findings.values())), "errors": errors, "asked": asked, "target": "", "left": 0, "stay": "", "stay_left": 0}
+    result = {**item, "findings": scan.worst_first(list(findings.values())), "errors": errors, "asked": asked, "target": "", "left": 0, "stay": "", "stay_left": 0,
+              "minimum": False, "nodb": not scan.TOOLS[tool][3] and not ecosystem}
     if result["findings"] and not ecosystem:
         try:
             releases = scan.releases(tool, version, scan.system())
             result["target"] = scan.recommend(version, result["findings"], releases, tool)
+            if not releases:
+                fixes = [f["fix"] for f in result["findings"] if f["fix"] and scan.vkey(f["fix"]) > scan.vkey(version)]
+                result["target"], result["minimum"] = (max(fixes, key=scan.vkey), True) if fixes else ("", False)
 
             def left(candidate: str) -> int:
                 return len({f["id"] for check in checks for f in check(candidate)}.intersection(findings))
@@ -155,13 +159,17 @@ def detail(r: dict) -> None:
     name = scan.TOOLS[r["tool"]][0]
     version = r.get("full") or r["version"]
     total = len(r["findings"])
-    status = (paint(f"VULNERABLE: {total} falla{'s' * (total != 1)}", "1;31") if total
+    status = (paint(f"{total} por confirmar", "1;33") if total and r.get("bundled")
+              else paint(f"VULNERABLE: {total} falla{'s' * (total != 1)}", "1;31") if total
               else paint("No se pudo consultar", "1;33") if r["errors"]
               else paint("Sin fallas conocidas en las fuentes elegidas", "1;32") if r["asked"]
               else paint("Sin revisar: activa una fuente que cubra este tipo de instalación", "1;33"))
     print(f"\n{paint(name, '1;35')} {version}  {status}")
     if r.get("note"):
         print(paint(f"  Aviso: {r['note']}", "33"))
+    if r.get("bundled") and total:
+        print(paint("  Viene con el sistema operativo: sus parches llegan con las actualizaciones del sistema sin cambiar\n"
+                    "  el número de versión, y algunas fallas son de otras plataformas. Mantén el sistema al día.", "33"))
     for error in r["errors"]:
         print(paint(f"  Sin respuesta de {scan.clean(error)}", "33"))
     for f in r["findings"][:5]:
@@ -185,7 +193,7 @@ def detail(r: dict) -> None:
         if total - fixed:
             print(f"    {total - fixed} aún sin parche en tu distribución.")
     elif r["target"]:
-        print(paint(f"\n  → Actualiza a {name} {r['target']}", "1;36"))
+        print(paint(f"\n  → Actualiza a {name} {r['target']}{' o superior' * r.get('minimum', False)}", "1;36"))
         if r["target"].split(".")[:2] != r["version"].split(".")[:2] and r["tool"] not in scan.MAJOR_BRANCH:
             print("    Es un cambio de rama: comprueba que tus programas sigan funcionando.")
         if r.get("left"):
@@ -211,9 +219,7 @@ def open_link(url: str) -> None:
 
 
 # Programas conocidos que aún no se revisan: se dice, para que nadie los crea cubiertos.
-OTHERS = {"Go": "go", "Rust": "rustc", "Ruby": "ruby", "Perl": "perl",
-          "MySQL": "mysql", "PostgreSQL": "psql", "Redis": "redis-server", "MongoDB": "mongod",
-          "Terraform": "terraform", "Azure CLI": "az", "Google Cloud CLI": "gcloud"}
+OTHERS = {"Azure CLI": "az", "Google Cloud CLI": "gcloud"}
 
 
 def remain(n: int) -> str:
@@ -223,13 +229,20 @@ def remain(n: int) -> str:
 def summary(results: list[dict], full: bool) -> str:
     """Un renglón por herramienta. `full` = se revisó el equipo, así que también se dice lo que no está."""
     lines, number = [paint("\n  RESUMEN", "1;35")], 0
-    for tool, spec in scan.TOOLS.items():
+    category, missing = "", []
+    for tool in scan.ORDERED:
         mine = [r for r in results if r["tool"] == tool]
-        if not mine and full:
-            lines.append(paint(f"       {spec[0]:<20}{'—':<10}no encontrado", "90"))
+        if not mine:
+            missing.append(scan.TOOLS[tool][0])
+        elif scan.CATEGORY[tool] != category:
+            category = scan.CATEGORY[tool]
+            lines.append(paint(f"\n  {category}", "1"))
         for r in mine:
-            number, line = _row(r, spec[0], number)
+            number, line = _row(r, scan.TOOLS[tool][0], number)
             lines.append(line)
+    if full and missing:
+        lines.append(paint("\n" + textwrap.fill("No encontré: " + ", ".join(m.replace(" ", "\xa0") for m in missing), 78, initial_indent="  ",
+                                                    subsequent_indent="  ").replace("\xa0", " "), "90"))
     return "\n".join(lines)
 
 
@@ -240,13 +253,19 @@ def _row(r: dict, name: str, number: int) -> tuple[int, str]:
         tag = f"[{number}]"
         worst = "se están explotando" if any(f["kev"] for f in r["findings"]) else f"la peor: {r['findings'][0]['severity'].lower()}"
         goal = f" → {r['target']}{remain(r.get('left', 0))}" if r["target"] else " → con apt" if r.get("package") else ""
+        if r.get("minimum"):
+            goal = f" → {r['target']} o superior{remain(r['left'])}"
         if r.get("stay"):
             goal = f" → {r['stay']}{remain(r['stay_left'])} o {r['target']}{remain(r['left'])}"
         status = paint(f"{total} falla{'s' * (total != 1)} ({worst}){goal}", "1;31")
+        if r.get("bundled"):
+            status = paint(f"{total} por confirmar (viene con el sistema)", "33")
     elif r["errors"]:
         status = paint("no se pudo consultar", "33")
     elif r["asked"]:
         status = paint("sin fallas conocidas", "32")
+    elif r.get("nodb"):
+        status = paint("sin base para comprobarla", "33")
     else:
         status = paint("sin revisar con estas fuentes", "33")
     return number, f"  {tag:<5}{name:<20}{r['version']:<10}{status}"
@@ -257,7 +276,7 @@ def actions(r: dict) -> None:
     detail(r)
     while True:
         print(paint(f"\n  ¿Qué hago con {scan.TOOLS[r['tool']][0]}?", "1"))
-        if r.get("package"):
+        if r.get("package") or r.get("winget") or r.get("brew"):
             print("   1) Mostrar el comando para actualizar")
         elif r["target"]:
             print(f"   1) Descargar la versión {r['target']}")
@@ -269,8 +288,9 @@ def actions(r: dict) -> None:
         choice = ask("  Elige un número:")
         if choice == "0":
             return
-        if choice == "1" and r.get("package"):
-            print(f"\n  No lo ejecuto por ti. Copia y pega:\n  {apt_command(r)}")
+        if choice == "1" and (r.get("package") or r.get("winget") or r.get("brew")):
+            command = (apt_command(r) if r.get("package") else f"winget upgrade --id {r['winget']}" if r.get("winget") else f"brew upgrade {r['brew']}")
+            print(f"\n  No lo ejecuto por ti. Copia y pega:\n  {command}")
         elif choice == "1" and r["target"]:
             download(r)
         elif choice == "4" and r.get("stay"):
@@ -282,7 +302,7 @@ def actions(r: dict) -> None:
 
 
 def menu(results: list[dict], full: bool = False) -> None:
-    order = list(scan.TOOLS)
+    order = scan.ORDERED
     pending = sorted((r for r in results if r["findings"]), key=lambda r: order.index(r["tool"]))
     while pending:
         print(summary(results, full))
@@ -342,7 +362,8 @@ def check_installed(args: list[str]) -> None:
     scanned = False
     if not args:
         print(paint("\n3. ¿Reviso las herramientas instaladas?", "1"))
-        print(f"   Ejecuto solo sus órdenes de versión: {', '.join(t[0] for t in scan.TOOLS.values())}.")
+        print(f"   Busco {len(scan.TOOLS)} herramientas de desarrollo, seguridad y bases de datos: ejecuto solo sus órdenes")
+        print("   de versión y, en Windows y macOS, leo la lista de winget o brew.")
         if yes("  "):
             items, scanned = scan.detect(), True
         else:
@@ -351,7 +372,8 @@ def check_installed(args: list[str]) -> None:
         print("\nNo hay nada que revisar.")
         return
     print(f"\nEncontradas: {', '.join(scan.TOOLS[i['tool']][0] + ' ' + i['version'] for i in items)}")
-    print("Consultando… NVD limita las consultas, así que puede tardar un par de minutos.")
+    minutes = max(1, round(len(items) * 2 * (1 if os.environ.get("NVD_API_KEY") else 8) / 60))
+    print(f"Consultando… NVD limita las consultas: calcula unos {minutes} min.")
     kev = None
     if "kev" in cfg["sources"]:
         try:
